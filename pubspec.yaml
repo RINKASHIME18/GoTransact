@@ -1,0 +1,48 @@
+name: geotransact_habit_tracker
+description: "A new Flutter project."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  supabase_flutter: ^2.8.1
+  flutter_riverpod: ^2.6.1
+  google_fonts: ^6.3.3
+  http: ^1.2.2
+  intl: ^0.20.2
+  shared_preferences: ^2.3.2
+  pin_code_fields: ^8.0.0
+  path_provider: ^2.1.5
+  qr_flutter: ^4.1.0
+  image_picker: ^1.1.2
+  share_plus: ^10.1.3
+  flutter_map: ^6.1.0
+  latlong2: ^0.9.0
+  permission_handler: ^11.3.1
+  geolocator: ^14.0.2
+  fl_chart: ^0.70.2
+  csv: ^6.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.13.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+
+flutter_launcher_icons:
+  windows:
+    generate: true
+    image_path: "assets/images/Logo.png"
+    icon_size: 48

@@ -1,0 +1,92 @@
+[
+  {
+    "id": "a1b2c3d4-e5f6-4a5b-8c9d-01234567890a",
+    "event_type": "user_login",
+    "user_email": "mark.ahlden@example.com",
+    "user_id": "11111111-2222-3333-4444-555555555555",
+    "ip_address": "192.168.1.105",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+    "created_at": "2026-05-29T14:30:00Z"
+  },
+  {
+    "id": "b2c3d4e5-f6a7-5b6c-9d0e-1234567890ab",
+    "event_type": "failed_login_attempt",
+    "user_email": "unknown_hacker@tempmail.com",
+    "user_id": null,
+    "ip_address": "45.22.19.112",
+    "user_agent": "Mozilla/5.0 (X11; Linux x86_64)",
+    "created_at": "2026-05-29T14:35:12Z"
+  },
+  {
+    "id": "c3d4e5f6-a7b8-6c7d-0e1f-234567890abc",
+    "event_type": "otp_request",
+    "user_email": "sarah.smith@example.com",
+    "user_id": "22222222-3333-4444-5555-666666666666",
+    "ip_address": "76.104.22.8",
+    "user_agent": "Dart/3.3 (dart:io)",
+    "created_at": "2026-05-29T14:40:05Z"
+  },
+  {
+    "id": "d4e5f6a7-b8c9-7d8e-1f2a-34567890abcd",
+    "event_type": "user_login",
+    "user_email": "sarah.smith@example.com",
+    "user_id": "22222222-3333-4444-5555-666666666666",
+    "ip_address": "76.104.22.8",
+    "user_agent": "Dart/3.3 (dart:io)",
+    "created_at": "2026-05-29T14:41:22Z"
+  },
+  {
+    "id": "e5f6a7b8-c9d0-8e9f-2a3b-4567890abcde",
+    "event_type": "password_reset",
+    "user_email": "john.doe123@example.com",
+    "user_id": "33333333-4444-5555-6666-777777777777",
+    "ip_address": "104.28.19.44",
+    "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)",
+    "created_at": "2026-05-29T15:05:30Z"
+  },
+  {
+    "id": "f6a7b8c9-d0e1-9f0a-3b4c-567890abcdef",
+    "event_type": "failed_login_attempt",
+    "user_email": "admin@geotransact.com",
+    "user_id": null,
+    "ip_address": "185.199.110.153",
+    "user_agent": "curl/8.4.0",
+    "created_at": "2026-05-29T15:10:45Z"
+  },
+  {
+    "id": "a7b8c9d0-e1f2-0a1b-4c5d-67890abcdef0",
+    "event_type": "unauthorized_access",
+    "user_email": "guest",
+    "user_id": null,
+    "ip_address": "185.199.110.153",
+    "user_agent": "curl/8.4.0",
+    "created_at": "2026-05-29T15:10:46Z"
+  },
+  {
+    "id": "b8c9d0e1-f2a3-1b2c-5d6e-7890abcdef01",
+    "event_type": "api_call",
+    "user_email": "system_service",
+    "user_id": null,
+    "ip_address": "127.0.0.1",
+    "user_agent": "Geotransact-Backend",
+    "created_at": "2026-05-29T15:15:00Z"
+  },
+  {
+    "id": "c9d0e1f2-a3b4-2c3d-6e7f-890abcdef012",
+    "event_type": "user_logout",
+    "user_email": "mark.ahlden@example.com",
+    "user_id": "11111111-2222-3333-4444-555555555555",
+    "ip_address": "192.168.1.105",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+    "created_at": "2026-05-29T15:20:00Z"
+  },
+  {
+    "id": "d0e1f2a3-b4c5-3d4e-7f8a-90abcdef0123",
+    "event_type": "user_login",
+    "user_email": "mark.ahlden@example.com",
+    "user_id": "11111111-2222-3333-4444-555555555555",
+    "ip_address": "192.168.1.105",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+    "created_at": "2026-05-29T15:25:30Z"
+  }
+]

@@ -1,0 +1,999 @@
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:geotransact_habit_tracker/widgets/post_card.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geotransact_habit_tracker/theme/app_theme.dart';
+import 'package:geotransact_habit_tracker/providers/user_posts_provider.dart';
+import 'package:geotransact_habit_tracker/providers/wishlist_provider.dart';
+
+class ProfileScreen extends ConsumerStatefulWidget {
+  const ProfileScreen({super.key});
+
+  @override
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  final supabase = Supabase.instance.client;
+  bool _isLoading = false;
+  int _totalListings = 0;
+  int _completedListings = 0;
+  int _karmaPoints = 0;
+  int _ecoScore = 0;
+  String _userRole = 'user';
+  
+  // New Trust & Verification State
+  bool _isIdVerified = false;
+  bool _isPhoneVerified = false;
+  bool _isF2fVerified = false;
+  int _meetupAccuracy = 100;
+  bool _vacationMode = false;
+  String _tradePreferences = 'Open for any swap';
+  String _meetupLandmarks = 'Public malls and parks';
+  List<String> _badges = [];
+
+  List<Map<String, dynamic>> _userListings = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStats();
+  }
+
+  Future<void> _loadStats() async {
+    setState(() => _isLoading = true);
+    try {
+      final user = supabase.auth.currentUser;
+      if (user == null) return;
+
+      final response = await supabase
+          .from('posts')
+          .select()
+          .eq('user_id', user.id)
+          .order('created_at', ascending: false);
+
+      final List<Map<String, dynamic>> posts =
+          List<Map<String, dynamic>>.from(response);
+      
+      final userData = await supabase
+          .from('users')
+          .select('eco_score, role, is_id_verified, is_phone_verified, is_f2f_verified, meetup_accuracy, vacation_mode, trade_preferences, meetup_landmarks, social_links, badges')
+          .eq('id', user.id)
+          .maybeSingle();
+
+      if (!mounted) return;
+      setState(() {
+        _totalListings = posts.length;
+        _completedListings =
+            posts.where((p) => p['status'] == 'completed' || p['is_completed'] == true).length;
+        _userListings = posts;
+        _karmaPoints = userData?['karma_points'] ?? 0;
+        _ecoScore = userData?['eco_score'] ?? 0;
+        _userRole = userData?['role'] ?? 'user';
+        
+        // New State Mapping
+        _isIdVerified = userData?['is_id_verified'] ?? false;
+        _isPhoneVerified = userData?['is_phone_verified'] ?? false;
+        _isF2fVerified = userData?['is_f2f_verified'] ?? false;
+        _meetupAccuracy = userData?['meetup_accuracy'] ?? 100;
+        _vacationMode = userData?['vacation_mode'] ?? false;
+        _tradePreferences = userData?['trade_preferences'] ?? 'Open for any swap';
+        _meetupLandmarks = userData?['meetup_landmarks'] ?? 'Public malls and parks';
+        _badges = List<String>.from(userData?['badges'] ?? []);
+      });
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+  }
+
+  Future<void> _logout() async {
+    await supabase.auth.signOut();
+    if (mounted) {
+      final navigator = Navigator.of(context);
+      Future.delayed(const Duration(milliseconds: 50), () {
+        navigator.pushNamedAndRemoveUntil('/login', (route) => false);
+      });
+    }
+  }
+
+  Future<void> _toggleVacationMode(bool value) async {
+    setState(() => _vacationMode = value);
+    try {
+      final user = supabase.auth.currentUser;
+      if (user == null) return;
+      await supabase.from('users').update({'vacation_mode': value}).eq('id', user.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(value ? 'Vacation Mode ON' : 'Vacation Mode OFF'),
+            backgroundColor: value ? Colors.orange : Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('Error updating vacation mode: $e');
+      setState(() => _vacationMode = !value);
+    }
+  }
+
+
+  @override
+  Widget build(BuildContext context) {
+    final user = supabase.auth.currentUser;
+    final photoUrl = user?.userMetadata?['avatar_url'];
+    final displayName = user?.userMetadata?['full_name'] ?? 'User';
+    final email = user?.email ?? '';
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      backgroundColor: isDark ? AppTheme.background : AppTheme.backgroundLight,
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            _buildProfileHeader(displayName, email, photoUrl, isDark),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildStatsSection(isDark),
+                  const SizedBox(height: 32),
+                  Text(
+                    'Account Actions',
+                    style: GoogleFonts.outfit(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildActionGrid(isDark),
+                  const SizedBox(height: 24),
+
+                  const SizedBox(height: 24),
+                  _buildMyListingsSection(isDark),
+                  const SizedBox(height: 100),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProfileHeader(String name, String email, String? photoUrl, bool isDark) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            isDark ? AppTheme.profileGradientStart : AppTheme.primary.withOpacity(0.8),
+            isDark ? AppTheme.profileGradientEnd : AppTheme.primary,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(40)),
+      ),
+      padding: const EdgeInsets.fromLTRB(24, 60, 24, 40),
+      child: Column(
+        children: [
+          Stack(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white.withOpacity(0.2), width: 2),
+                ),
+                child: CircleAvatar(
+                  radius: 50,
+                  backgroundColor: Colors.white.withOpacity(0.1),
+                  backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
+                  child: photoUrl == null
+                      ? Text(name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                          style: GoogleFonts.outfit(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white))
+                      : null,
+                ),
+              ),
+              Positioned(
+                bottom: 5,
+                right: 5,
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: _vacationMode ? Colors.orange : const Color(0xFF00E676),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: isDark ? const Color(0xFF1E0B2E) : AppTheme.primary, width: 3),
+                  ),
+                  child: _vacationMode 
+                    ? const Icon(Icons.beach_access_rounded, size: 12, color: Colors.white)
+                    : null,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                name,
+                style: GoogleFonts.outfit(
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 8),
+              // Vacation Mode Toggle in Header
+              Transform.scale(
+                scale: 0.7,
+                child: Switch(
+                  value: _vacationMode,
+                  onChanged: _toggleVacationMode,
+                  activeColor: Colors.orange,
+                  activeTrackColor: Colors.orange.withOpacity(0.5),
+                  inactiveThumbColor: Colors.white70,
+                  inactiveTrackColor: Colors.white10,
+                ),
+              ),
+            ],
+          ),
+          Text(
+            email,
+            style: GoogleFonts.outfit(
+              fontSize: 14,
+              color: Colors.white.withOpacity(0.7),
+            ),
+          ),
+          const SizedBox(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _buildTierBadge(Icons.assignment_ind_rounded, _isIdVerified ? 'ID Verified' : 'ID Not Linked', _isIdVerified),
+              const SizedBox(width: 8),
+              _buildTierBadge(Icons.phone_android_rounded, _isPhoneVerified ? 'Mobile Linked' : 'Phone Not Linked', _isPhoneVerified),
+              const SizedBox(width: 8),
+              _buildTierBadge(Icons.handshake_rounded, _isF2fVerified ? 'Face-to-Face' : 'F2F Pending', _isF2fVerified),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTierBadge(IconData icon, String label, bool isVerified) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: isVerified ? Colors.white.withOpacity(0.2) : Colors.black.withOpacity(0.2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: isVerified ? Colors.white.withOpacity(0.3) : Colors.white10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: isVerified ? Colors.white : Colors.white24, size: 12),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: GoogleFonts.outfit(
+              color: isVerified ? Colors.white : Colors.white24, 
+              fontSize: 9, 
+              fontWeight: FontWeight.bold
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickBadge(IconData icon, String label, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withOpacity(0.1)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: Colors.white70, size: 14),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: GoogleFonts.outfit(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatsSection(bool isDark) {
+    final listingsAsync = ref.watch(userPostsProvider);
+    final activeCount = listingsAsync.when(
+      data: (listings) => listings.where((p) => (p['status'] == 'active' || p['status'] == null) && p['is_completed'] != true).length,
+      loading: () => 0,
+      error: (_, __) => 0,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double spacing = constraints.maxWidth > 600 ? 20 : 12;
+        return Row(
+          children: [
+            _buildGlassStatCard(
+              'Karma', 
+              '$_karmaPoints', 
+              Icons.star_rounded, 
+              const Color(0xFFFFD700), 
+              isDark,
+              onTap: _showKarmaTrustDetails,
+            ),
+            SizedBox(width: spacing),
+            _buildGlassStatCard(
+              'Active', 
+              '$activeCount', 
+              Icons.inventory_2_rounded, 
+              const Color(0xFF00C6FF), 
+              isDark,
+            ),
+            SizedBox(width: spacing),
+            _buildGlassStatCard(
+              'Impact', 
+              '$_ecoScore', 
+              Icons.eco_rounded, 
+              const Color(0xFF00E676), 
+              isDark,
+              showInfoIcon: true,
+              onTap: _showImpactDashboard,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildGlassStatCard(String label, String value, IconData icon, Color accent, bool isDark, {VoidCallback? onTap, bool showInfoIcon = false}) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          decoration: BoxDecoration(
+            color: isDark ? AppTheme.cardBackground : Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: isDark ? Colors.white10 : Colors.black.withOpacity(0.05)),
+            boxShadow: [
+              if (!isDark)
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.03),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+            ],
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (showInfoIcon)
+                Positioned(
+                  top: 0,
+                  right: 8,
+                  child: Icon(Icons.info_outline_rounded, size: 12, color: accent.withOpacity(0.5)),
+                ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, color: accent, size: 28),
+                  const SizedBox(height: 8),
+                  Text(
+                    value,
+                    style: GoogleFonts.outfit(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                  Text(
+                    label,
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      color: isDark ? Colors.white38 : Colors.black38,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActionGrid(bool isDark) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        int crossAxisCount = 2;
+        if (constraints.maxWidth > 600) crossAxisCount = 3;
+        if (constraints.maxWidth > 900) crossAxisCount = 4;
+
+        return GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: crossAxisCount,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: constraints.maxWidth > 600 ? 2.5 : 1.6,
+          children: [
+            _buildActionCard(
+              'Wishlist Radar',
+              Icons.radar_rounded,
+              const Color(0xFFFF9800),
+              _showWishlistManager,
+              isDark,
+            ),
+            if (_userRole == 'admin')
+              _buildActionCard(
+                'Admin Panel',
+                Icons.admin_panel_settings_rounded,
+                AppTheme.primary,
+                () => Navigator.pushNamed(context, '/admin'),
+                isDark,
+              ),
+            _buildActionCard(
+              'Settings',
+              Icons.settings_suggest_rounded,
+              const Color(0xFF8E99B3),
+              () => Navigator.pushNamed(context, '/settings'),
+              isDark,
+            ),
+            _buildActionCard(
+              'Sign Out',
+              Icons.logout_rounded,
+              const Color(0xFFFF5252),
+              _logout,
+              isDark,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildActionCard(String label, IconData icon, Color color, VoidCallback onTap, bool isDark) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(24),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isDark ? AppTheme.cardBackground : Colors.white,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: isDark ? Colors.white10 : Colors.black.withOpacity(0.05)),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 28),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              style: GoogleFonts.outfit(
+                color: isDark ? Colors.white : Colors.black87,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMyListingsSection(bool isDark) {
+    final listingsAsync = ref.watch(userPostsProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Active Inventory',
+              style: GoogleFonts.outfit(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
+            ),
+            listingsAsync.when(
+              data: (listings) => listings.isNotEmpty 
+                ? Text(
+                    '${listings.length} Items',
+                    style: GoogleFonts.outfit(
+                      fontSize: 14,
+                      color: AppTheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                : const SizedBox.shrink(),
+              loading: () => const SizedBox.shrink(),
+              error: (_, __) => const SizedBox.shrink(),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        listingsAsync.when(
+          data: (listings) {
+            if (listings.isEmpty) {
+              return _buildEmptyState(
+                icon: Icons.inventory_2_outlined,
+                title: 'No listings yet',
+                subtitle: 'Start trading to see your items here',
+                isDark: isDark,
+              );
+            }
+
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                int crossAxisCount = 2;
+                if (constraints.maxWidth > 900) {
+                  crossAxisCount = 4;
+                } else if (constraints.maxWidth > 600) {
+                  crossAxisCount = 3;
+                }
+
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    mainAxisSpacing: 16,
+                    crossAxisSpacing: 16,
+                    childAspectRatio: 0.58,
+                  ),
+                  itemCount: listings.length,
+                  itemBuilder: (context, index) {
+                    final post = listings[index];
+                    final is_sale = post['is_sale'] ?? false;
+                    final is_swap = post['is_swap'] ?? false;
+                    String badge = 'Negotiable';
+                    Color badgeColor = Colors.orange;
+                    
+                    if (is_sale && !is_swap) {
+                      badge = 'Sale Only';
+                      badgeColor = AppTheme.saleBlue;
+                    } else if (is_swap && !is_sale) {
+                      badge = 'Swap Only';
+                      badgeColor = Colors.green;
+                    }
+
+                    return Stack(
+                      children: [
+                        PostCard(post: post),
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: badgeColor,
+                              borderRadius: BorderRadius.circular(8),
+                              boxShadow: [
+                                BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 4),
+                              ],
+                            ),
+                            child: Text(
+                              badge,
+                              style: GoogleFonts.outfit(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                );
+              },
+            );
+          },
+          loading: () => const Center(
+            child: Padding(
+              padding: EdgeInsets.all(40),
+              child: CircularProgressIndicator(color: AppTheme.primary),
+            ),
+          ),
+          error: (err, _) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('Error loading inventory: $err', style: const TextStyle(color: Colors.red)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildImpactCard(String label, String value, IconData icon, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: color.withOpacity(0.2)),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: color, size: 24),
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: GoogleFonts.outfit(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+            Text(
+              label,
+              style: GoogleFonts.outfit(
+                fontSize: 12,
+                color: color.withOpacity(0.8),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEcoStat(IconData icon, String value, String label) {
+    return Column(
+      children: [
+        Icon(icon, color: const Color(0xFF2E7D32), size: 24),
+        const SizedBox(height: 8),
+        Text(
+          value,
+          style: GoogleFonts.outfit(
+            fontWeight: FontWeight.bold,
+            fontSize: 16,
+            color: const Color(0xFF2E7D32),
+          ),
+        ),
+        Text(
+          label,
+          style: GoogleFonts.outfit(
+            fontSize: 10,
+            color: const Color(0xFF2E7D32).withOpacity(0.7),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showWishlistManager() {
+    Future.delayed(const Duration(milliseconds: 50), () {
+      if (!mounted) return;
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (context) => Consumer(
+          builder: (context, ref, child) {
+            final currentWishlist = ref.watch(wishlistProvider);
+
+          return Container(
+            height: MediaQuery.of(context).size.height * 0.7,
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xFF1E263D)
+                  : Colors.white,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+            ),
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Wishlist Radar',
+                      style: GoogleFonts.outfit(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () {
+                        Future.delayed(const Duration(milliseconds: 50), () {
+                          if (context.mounted) Navigator.pop(context);
+                        });
+                      },
+                    ),
+
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Text('Add keywords for items you\'re looking for. We\'ll notify you when a match is within 10km!'),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        decoration: InputDecoration(
+                          hintText: 'e.g., iPhone, Bike, Nike...',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
+                          filled: true,
+                        ),
+                        onSubmitted: (val) {
+                          if (val.trim().isNotEmpty) {
+                            ref.read(wishlistProvider.notifier).addKeyword(val.trim());
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: currentWishlist.map((keyword) {
+                    return Chip(
+                      label: Text(keyword),
+                      onDeleted: () {
+                        ref.read(wishlistProvider.notifier).removeKeyword(keyword);
+                      },
+                      deleteIconColor: Colors.redAccent,
+                      backgroundColor: const Color(0xFFFF9800).withOpacity(0.1),
+                      side: const BorderSide(color: Color(0xFFFF9800)),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  });
+}
+
+
+
+  Widget _buildStatBox(String value, String label) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        decoration: BoxDecoration(
+          color: Theme.of(context).brightness == Brightness.dark
+              ? Colors.white.withOpacity(0.05)
+              : const Color(0xFFF1F3F6),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: GoogleFonts.outfit(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white
+                    : const Color(0xFF00384D),
+              ),
+            ),
+            Text(
+              label,
+              style: GoogleFonts.outfit(
+                fontSize: 12,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white38
+                    : Colors.black38,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(
+      {required IconData icon,
+      required String title,
+      String? subtitle,
+      Widget? child,
+      required bool isDark}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.cardBackground : Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: isDark ? Colors.white10 : Colors.black.withOpacity(0.05)),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 48, color: isDark ? Colors.white10 : Colors.black.withOpacity(0.1)),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            style: GoogleFonts.outfit(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white70 : Colors.black54,
+            ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.outfit(
+                fontSize: 14,
+                color: isDark ? Colors.white30 : Colors.black.withOpacity(0.3),
+              ),
+            ),
+          ],
+          if (child != null) ...[
+            const SizedBox(height: 16),
+            child,
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _getTrustLevelTitle() {
+    if (_karmaPoints >= 500) return 'Elite Swapper';
+    if (_karmaPoints >= 200) return 'Pro Swapper';
+    if (_karmaPoints >= 50) return 'Trusted Trader';
+    return 'Rookie';
+  }
+
+  void _showKarmaTrustDetails() {
+    final title = _getTrustLevelTitle();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E263D) : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(2))),
+            const SizedBox(height: 24),
+            const Icon(Icons.stars_rounded, color: Color(0xFFFFD700), size: 60),
+            const SizedBox(height: 16),
+            Text(title, style: GoogleFonts.outfit(fontSize: 24, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+            const SizedBox(height: 8),
+            Text('Current Karma: $_karmaPoints', style: GoogleFonts.outfit(color: Colors.grey)),
+            const SizedBox(height: 24),
+            _buildTrustLevelRow('Elite Swapper', '500+ Karma', _karmaPoints >= 500, isDark),
+            _buildTrustLevelRow('Pro Swapper', '200+ Karma', _karmaPoints >= 200, isDark),
+            _buildTrustLevelRow('Trusted Trader', '50+ Karma', _karmaPoints >= 50, isDark),
+            _buildTrustLevelRow('Rookie', 'Starting point', true, isDark),
+            const SizedBox(height: 32),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTrustLevelRow(String title, String subtitle, bool isAchieved, bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Icon(isAchieved ? Icons.check_circle_rounded : Icons.radio_button_unchecked, 
+               color: isAchieved ? const Color(0xFF00E676) : Colors.grey.withOpacity(0.3)),
+          const SizedBox(width: 16),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: GoogleFonts.outfit(fontWeight: FontWeight.bold, color: isAchieved ? (isDark ? Colors.white : Colors.black87) : Colors.grey)),
+              Text(subtitle, style: GoogleFonts.outfit(fontSize: 12, color: isAchieved ? (isDark ? Colors.white70 : Colors.black54) : Colors.grey.withOpacity(0.5))),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showImpactDashboard() {
+    final co2Saved = _ecoScore * 2.5; 
+    final wasteDiverted = _completedListings * 0.8; 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E263D) : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(2))),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                const Icon(Icons.eco_rounded, color: Color(0xFF00E676), size: 32),
+                const SizedBox(width: 16),
+                Text('Eco-Impact Dashboard', style: GoogleFonts.outfit(fontSize: 20, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+              ],
+            ),
+            const SizedBox(height: 32),
+            Row(
+              children: [
+                _buildImpactMetric('CO2 Savings', '${co2Saved.toStringAsFixed(1)} kg', Icons.cloud_done_rounded, Colors.blue),
+                const SizedBox(width: 16),
+                _buildImpactMetric('Waste Diverted', '${wasteDiverted.toStringAsFixed(1)} kg', Icons.delete_sweep_rounded, Colors.green),
+              ],
+            ),
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withOpacity(0.05) : Colors.black.withOpacity(0.05),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Text(
+                'By choosing to swap instead of buy new, you\'ve significantly reduced the demand for manufacturing and shipping.',
+                style: GoogleFonts.outfit(fontSize: 13, color: isDark ? Colors.white70 : Colors.black54, height: 1.5),
+              ),
+            ),
+            const SizedBox(height: 32),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildImpactMetric(String label, String value, IconData icon, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withOpacity(0.2)),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: color, size: 28),
+            const SizedBox(height: 8),
+            Text(value, style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: color)),
+            Text(label, style: GoogleFonts.outfit(fontSize: 11, color: color.withOpacity(0.7))),
+          ],
+        ),
+      ),
+    );
+  }
+
+
+
+}

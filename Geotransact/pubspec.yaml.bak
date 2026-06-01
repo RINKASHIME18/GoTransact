@@ -1,0 +1,40 @@
+name: geotransact_habit_tracker
+description: A modern app for sales and swaps.
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.2
+  google_fonts: ^6.1.0
+  percent_indicator: ^4.2.3
+  flutter_riverpod: ^2.4.9
+  intl: ^0.19.0
+  google_maps_flutter: ^2.5.3
+  google_maps_flutter_web: ^0.5.10
+  location: ^5.0.3
+  supabase_flutter: ^2.0.0
+  image_picker: ^1.2.1
+  path: ^1.9.1
+  geolocator: ^11.0.0
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  http: ^1.6.0
+  share_plus: ^10.0.0
+  shared_preferences: ^2.3.0
+  get: ^4.7.3
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^5.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
