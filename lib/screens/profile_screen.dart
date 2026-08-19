@@ -169,16 +169,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   Text(
                     'Account Actions',
                     style: GoogleFonts.outfit(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                       color: isDark ? Colors.white : Colors.black87,
                     ),
                   ),
                   const SizedBox(height: 12),
                   _buildActionGrid(isDark),
-                  const SizedBox(height: 24),
-
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 32),
                   _buildMyListingsSection(isDark),
                   const SizedBox(height: 100),
                 ],
@@ -191,109 +189,177 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Widget _buildProfileHeader(String name, String email, String? photoUrl, bool isDark) {
+    final titleColor = isDark ? Colors.white : const Color(0xFF0F2A3A);
+    final subColor = isDark ? Colors.white54 : const Color(0xFF4A6572);
+    final accent = isDark ? AppTheme.primary : const Color(0xFF0091D5);
+
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            isDark ? AppTheme.profileGradientStart : AppTheme.primary.withOpacity(0.8),
-            isDark ? AppTheme.profileGradientEnd : AppTheme.primary,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          colors: isDark
+              ? [const Color(0xFF12203A), const Color(0xFF0B0E11)]
+              : [const Color(0xFFE8F4FB), const Color(0xFFF8FAFE)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
         ),
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(40)),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
       ),
-      padding: const EdgeInsets.fromLTRB(24, 60, 24, 40),
+      padding: const EdgeInsets.fromLTRB(24, 56, 24, 28),
       child: Column(
         children: [
+          // Avatar with a soft accent ring
           Stack(
             children: [
               Container(
-                padding: const EdgeInsets.all(4),
+                padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white.withOpacity(0.2), width: 2),
+                  gradient: LinearGradient(
+                    colors: _isIdVerified
+                        ? [const Color(0xFF00B4D8), const Color(0xFF00E676)]
+                        : [accent.withOpacity(0.4), accent],
+                  ),
                 ),
                 child: CircleAvatar(
                   radius: 50,
-                  backgroundColor: Colors.white.withOpacity(0.1),
+                  backgroundColor: isDark ? const Color(0xFF1B2A45) : Colors.white,
                   backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
                   child: photoUrl == null
-                      ? Text(name.isNotEmpty ? name[0].toUpperCase() : 'U',
-                          style: GoogleFonts.outfit(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white))
+                      ? Text(
+                          name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                          style: GoogleFonts.outfit(
+                            fontSize: 32,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : accent,
+                          ),
+                        )
                       : null,
                 ),
               ),
               Positioned(
-                bottom: 5,
-                right: 5,
+                bottom: 2,
+                right: 2,
                 child: Container(
-                  width: 22,
-                  height: 22,
+                  width: 30,
+                  height: 30,
                   decoration: BoxDecoration(
-                    color: _vacationMode ? Colors.orange : const Color(0xFF00E676),
+                    color: isDark ? const Color(0xFF0B0E11) : Colors.white,
                     shape: BoxShape.circle,
-                    border: Border.all(color: isDark ? const Color(0xFF1E0B2E) : AppTheme.primary, width: 3),
                   ),
-                  child: _vacationMode 
-                    ? const Icon(Icons.beach_access_rounded, size: 12, color: Colors.white)
-                    : null,
+                  child: Icon(
+                    _vacationMode
+                        ? Icons.beach_access_rounded
+                        : (_isIdVerified ? Icons.verified_rounded : Icons.edit_rounded),
+                    size: 16,
+                    color: _vacationMode
+                        ? Colors.orange
+                        : (_isIdVerified ? const Color(0xFF00B4D8) : accent),
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
+          // Name + verified tick (Flexible prevents overflow)
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                name,
-                style: GoogleFonts.outfit(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: titleColor,
+                    letterSpacing: -0.3,
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              // Vacation Mode Toggle in Header
-              Transform.scale(
-                scale: 0.7,
-                child: Switch(
-                  value: _vacationMode,
-                  onChanged: _toggleVacationMode,
-                  activeColor: Colors.orange,
-                  activeTrackColor: Colors.orange.withOpacity(0.5),
-                  inactiveThumbColor: Colors.white70,
-                  inactiveTrackColor: Colors.white10,
-                ),
-              ),
+              if (_isIdVerified) ...[
+                const SizedBox(width: 6),
+                const Icon(Icons.verified_rounded, size: 20, color: Color(0xFF00B4D8)),
+              ],
             ],
           ),
+          const SizedBox(height: 4),
           Text(
             email,
-            style: GoogleFonts.outfit(
-              fontSize: 14,
-              color: Colors.white.withOpacity(0.7),
+            style: GoogleFonts.outfit(fontSize: 13, color: subColor),
+          ),
+          const SizedBox(height: 18),
+          // Vacation mode pill
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: _vacationMode
+                  ? Colors.orange.withOpacity(isDark ? 0.2 : 0.14)
+                  : (isDark ? Colors.white.withOpacity(0.06) : Colors.black.withOpacity(0.04)),
+              borderRadius: BorderRadius.circular(30),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.beach_access_rounded,
+                  size: 14,
+                  color: _vacationMode ? Colors.orange : subColor,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Vacation Mode',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: _vacationMode ? Colors.orange : subColor,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Transform.scale(
+                  scale: 0.7,
+                  child: Switch(
+                    value: _vacationMode,
+                    onChanged: _toggleVacationMode,
+                    activeColor: Colors.orange,
+                    activeTrackColor: Colors.orange.withOpacity(0.4),
+                    inactiveThumbColor: isDark ? Colors.white54 : Colors.black38,
+                    inactiveTrackColor: isDark ? Colors.white12 : Colors.black12,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          const SizedBox(height: 20),
+          // Verification badges — Wrap so they never overflow horizontally
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              GestureDetector(
+              _buildTierBadge(
+                Icons.assignment_ind_rounded,
+                _isIdVerified ? 'ID Verified' : 'ID Not Linked',
+                _isIdVerified,
+                isDark,
                 onTap: _openIdVerification,
-                child: _buildTierBadge(Icons.assignment_ind_rounded, _isIdVerified ? 'ID Verified' : 'ID Not Linked', _isIdVerified),
               ),
-              const SizedBox(width: 8),
-              GestureDetector(
+              _buildTierBadge(
+                Icons.phone_android_rounded,
+                _isPhoneVerified ? 'Mobile Linked' : 'Phone Not Linked',
+                _isPhoneVerified,
+                isDark,
                 onTap: _openPhoneVerification,
-                child: _buildTierBadge(Icons.phone_android_rounded, _isPhoneVerified ? 'Mobile Linked' : 'Phone Not Linked', _isPhoneVerified),
               ),
-              const SizedBox(width: 8),
-              GestureDetector(
+              _buildTierBadge(
+                Icons.handshake_rounded,
+                _isF2fVerified ? 'Face-to-Face' : 'F2F Pending',
+                _isF2fVerified,
+                isDark,
                 onTap: _openF2fVerification,
-                child: _buildTierBadge(Icons.handshake_rounded, _isF2fVerified ? 'Face-to-Face' : 'F2F Pending', _isF2fVerified),
               ),
             ],
           ),
@@ -302,28 +368,38 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  Widget _buildTierBadge(IconData icon, String label, bool isVerified) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: isVerified ? Colors.white.withOpacity(0.2) : Colors.black.withOpacity(0.2),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isVerified ? Colors.white.withOpacity(0.3) : Colors.white10),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: isVerified ? Colors.white : Colors.white24, size: 12),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: GoogleFonts.outfit(
-              color: isVerified ? Colors.white : Colors.white24, 
-              fontSize: 9, 
-              fontWeight: FontWeight.bold
-            ),
+  Widget _buildTierBadge(IconData icon, String label, bool isVerified, bool isDark, {VoidCallback? onTap}) {
+    final activeColor = isDark ? AppTheme.primary : const Color(0xFF0091D5);
+    final inactiveColor = isDark ? Colors.white38 : const Color(0xFF9AA7B0);
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: isVerified
+              ? activeColor.withOpacity(isDark ? 0.16 : 0.10)
+              : (isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFEDF1F5)),
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(
+            color: isVerified ? activeColor.withOpacity(isDark ? 0.4 : 0.35) : Colors.transparent,
           ),
-        ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: isVerified ? activeColor : inactiveColor),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: GoogleFonts.outfit(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: isVerified ? activeColor : inactiveColor,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -357,99 +433,78 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       error: (_, __) => 0,
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final double spacing = constraints.maxWidth > 600 ? 20 : 12;
-        return Row(
-          children: [
-            _buildGlassStatCard(
-              'Geo Points', 
-              '$_geoPoints', 
-              Icons.star_rounded, 
-              const Color(0xFFFFD700), 
-              isDark,
-              onTap: _showGeoPointsDetails,
+    // One clean card with three stats separated by hairlines (minimalist,
+    // and it can't overflow because each column is an Expanded).
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.cardBackground : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: isDark ? Colors.white10 : Colors.black.withOpacity(0.05)),
+        boxShadow: [
+          if (!isDark)
+            BoxShadow(
+              color: Colors.black.withOpacity(0.03),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
             ),
-            SizedBox(width: spacing),
-            _buildGlassStatCard(
-              'Active', 
-              '$activeCount', 
-              Icons.inventory_2_rounded, 
-              const Color(0xFF00C6FF), 
-              isDark,
-            ),
-            SizedBox(width: spacing),
-            _buildGlassStatCard(
-              'Impact', 
-              '$_ecoScore', 
-              Icons.eco_rounded, 
-              const Color(0xFF00E676), 
-              isDark,
-              showInfoIcon: true,
-              onTap: _showImpactDashboard,
-            ),
-          ],
-        );
-      },
+        ],
+      ),
+      child: Row(
+        children: [
+          _buildStatColumn('$_geoPoints', 'Geo Points', Icons.star_rounded, const Color(0xFFF5A623), isDark, onTap: _showGeoPointsDetails),
+          _buildStatDivider(isDark),
+          _buildStatColumn('$activeCount', 'Active', Icons.inventory_2_rounded, const Color(0xFF00B4D8), isDark),
+          _buildStatDivider(isDark),
+          _buildStatColumn('$_ecoScore', 'Impact', Icons.eco_rounded, const Color(0xFF00C853), isDark, onTap: _showImpactDashboard),
+        ],
+      ),
     );
   }
 
-  Widget _buildGlassStatCard(String label, String value, IconData icon, Color accent, bool isDark, {VoidCallback? onTap, bool showInfoIcon = false}) {
+  Widget _buildStatColumn(String value, String label, IconData icon, Color accent, bool isDark, {VoidCallback? onTap}) {
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 20),
-          decoration: BoxDecoration(
-            color: isDark ? AppTheme.cardBackground : Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: isDark ? Colors.white10 : Colors.black.withOpacity(0.05)),
-            boxShadow: [
-              if (!isDark)
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.03),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-            ],
-          ),
-          child: Stack(
-            alignment: Alignment.center,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (showInfoIcon)
-                Positioned(
-                  top: 0,
-                  right: 8,
-                  child: Icon(Icons.info_outline_rounded, size: 12, color: accent.withOpacity(0.5)),
+              Icon(icon, size: 20, color: accent),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value,
+                  style: GoogleFonts.outfit(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : const Color(0xFF0F2A3A),
+                  ),
                 ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, color: accent, size: 28),
-                  const SizedBox(height: 8),
-                  Text(
-                    value,
-                    style: GoogleFonts.outfit(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
-                  ),
-                  Text(
-                    label,
-                    style: GoogleFonts.outfit(
-                      fontSize: 12,
-                      color: isDark ? Colors.white38 : Colors.black38,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: GoogleFonts.outfit(
+                  fontSize: 11,
+                  color: isDark ? Colors.white38 : const Color(0xFF7A8B96),
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildStatDivider(bool isDark) {
+    return Container(
+      width: 1,
+      height: 44,
+      color: isDark ? Colors.white10 : Colors.black.withOpacity(0.06),
     );
   }
 
@@ -506,25 +561,35 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget _buildActionCard(String label, IconData icon, Color color, VoidCallback onTap, bool isDark) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: isDark ? AppTheme.cardBackground : Colors.white,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(color: isDark ? Colors.white10 : Colors.black.withOpacity(0.05)),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 28),
-            const SizedBox(height: 8),
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: color.withOpacity(isDark ? 0.16 : 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(height: 10),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: GoogleFonts.outfit(
                 color: isDark ? Colors.white : Colors.black87,
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
