@@ -1122,7 +1122,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ...?userResponse,
       'active_listings': activeCount,
       'completed_swaps': completedCount,
-      'karma_points': 0, // column not yet in DB — add via SQL migration
+      'karma_points': userResponse?['karma_points'] ?? 0, // shown as "Geo Points"
       'avatar_url': userResponse?['avatar_url'],
       'full_name': userResponse?['full_name'] ?? 'User',
     };
@@ -1204,7 +1204,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
                         children: [
                           _buildProfileStat('Completed', '${meta['completed_swaps'] ?? 0}', Icons.handshake_rounded),
                           _buildProfileStat('Listing', '${meta['active_listings'] ?? 0}', Icons.list_alt_rounded),
-                          _buildProfileStat('Karma', '${meta['karma_points'] ?? 0}', Icons.star_rounded),
+                          _buildProfileStat('Geo Points', '${meta['karma_points'] ?? 0}', Icons.star_rounded),
                         ],
                       ),
                     ),

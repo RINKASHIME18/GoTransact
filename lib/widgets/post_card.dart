@@ -200,7 +200,7 @@ class _PostCardState extends State<PostCard> {
     return FutureBuilder<Map<String, dynamic>?>(
       future: supabase
           .from('users')
-          .select('name, full_name, avatar_url')
+          .select('name, full_name, avatar_url, is_id_verified, is_f2f_verified')
           .eq('id', userId)
           .maybeSingle(),
       builder: (context, snapshot) {
@@ -211,6 +211,8 @@ class _PostCardState extends State<PostCard> {
             'User';
         final avatarUrl =
             profile?['avatar_url'] ?? user.userMetadata?['avatar_url'];
+        final isIdVerified = profile?['is_id_verified'] == true;
+        final isF2fVerified = profile?['is_f2f_verified'] == true;
 
         return GestureDetector(
           onTapDown: (_) => setState(() => _isPressed = true),
@@ -392,10 +394,14 @@ class _PostCardState extends State<PostCard> {
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
-                                       SizedBox(width: 4.w),
-                                        const Icon(Icons.verified_rounded, color: Color(0xFF00E676), size: 12),
-                                        SizedBox(width: 2.w),
-                                        const Icon(Icons.shield_rounded, color: Color(0xFFFF9800), size: 12),
+                                       if (isIdVerified) ...[
+                                         SizedBox(width: 4.w),
+                                         const Icon(Icons.verified_rounded, color: Color(0xFF00E676), size: 12),
+                                       ],
+                                       if (isF2fVerified) ...[
+                                         SizedBox(width: 4.w),
+                                         const Icon(Icons.shield_rounded, color: Color(0xFFFF9800), size: 12),
+                                       ],
                                       ],
                                     ),
                                   ),

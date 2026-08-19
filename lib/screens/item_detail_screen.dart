@@ -636,6 +636,11 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                                   color: isDark ? Colors.white : Colors.black87,
                                 ),
                               ),
+                              if (profile?['is_id_verified'] == true) ...[
+                                const SizedBox(width: 4),
+                                const Icon(Icons.verified_rounded,
+                                    color: Color(0xFF00B4D8), size: 16),
+                              ],
                             ],
                           ),
                         ),
@@ -855,13 +860,26 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                        Text(name,
-                                            style: GoogleFonts.outfit(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 16,
-                                                color: isDark
-                                                    ? Colors.white
-                                                    : Colors.black87)),
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(name,
+                                                  style: GoogleFonts.outfit(
+                                                      fontWeight: FontWeight.bold,
+                                                      fontSize: 16,
+                                                      color: isDark
+                                                          ? Colors.white
+                                                          : Colors.black87)),
+                                            ),
+                                            if (profile?['is_id_verified'] ==
+                                                true) ...[
+                                              const SizedBox(width: 4),
+                                              const Icon(Icons.verified_rounded,
+                                                  color: Color(0xFF00B4D8),
+                                                  size: 18),
+                                            ],
+                                          ],
+                                        ),
                                         Text('Tap to view profile',
                                             style: GoogleFonts.outfit(
                                                 color: isDark

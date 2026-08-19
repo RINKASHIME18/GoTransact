@@ -7,6 +7,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:geotransact_habit_tracker/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geotransact_habit_tracker/providers/language_provider.dart';
+import 'package:geotransact_habit_tracker/screens/id_verification_screen.dart';
+import 'package:geotransact_habit_tracker/screens/phone_verification_screen.dart';
+import 'package:geotransact_habit_tracker/screens/f2f_verification_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -17,6 +20,65 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final supabase = Supabase.instance.client;
+
+  bool _isIdVerified = false;
+  bool _idStatusLoaded = false;
+
+  bool _isPhoneVerified = false;
+  String _phone = '';
+  bool _isF2fVerified = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadIdVerificationStatus();
+  }
+
+  Future<void> _loadIdVerificationStatus() async {
+    try {
+      final user = supabase.auth.currentUser;
+      if (user == null) return;
+      final data = await supabase
+          .from('users')
+          .select('is_id_verified, is_phone_verified, is_f2f_verified, phone')
+          .eq('id', user.id)
+          .maybeSingle();
+      if (!mounted) return;
+      setState(() {
+        _isIdVerified = data?['is_id_verified'] == true;
+        _isPhoneVerified = data?['is_phone_verified'] == true;
+        _isF2fVerified = data?['is_f2f_verified'] == true;
+        _phone = data?['phone'] ?? '';
+        _idStatusLoaded = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _idStatusLoaded = true);
+    }
+  }
+
+  Future<void> _openIdVerification() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const IdVerificationScreen()),
+    );
+    _loadIdVerificationStatus();
+  }
+
+  Future<void> _openPhoneVerification() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const PhoneVerificationScreen()),
+    );
+    _loadIdVerificationStatus();
+  }
+
+  Future<void> _openF2fVerification() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const F2fVerificationScreen()),
+    );
+    _loadIdVerificationStatus();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +122,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   isDarkMode, 
                   trailing: true, 
                   onTap: _showEmailVerification
+                ),
+                _buildDivider(isDarkMode),
+                _buildListTile(
+                  'ID Verification',
+                  !_idStatusLoaded
+                      ? 'Checking…'
+                      : (_isIdVerified
+                          ? 'Verified — Philippine ID'
+                          : 'Verify with a Philippine ID'),
+                  Icons.badge_rounded,
+                  isDarkMode,
+                  trailing: true,
+                  onTap: _openIdVerification,
+                ),
+                _buildDivider(isDarkMode),
+                _buildListTile(
+                  'Mobile Number',
+                  _isPhoneVerified
+                      ? 'Linked — $_phone'
+                      : 'Not linked — add your phone',
+                  Icons.phone_android_rounded,
+                  isDarkMode,
+                  trailing: true,
+                  onTap: _openPhoneVerification,
+                ),
+                _buildDivider(isDarkMode),
+                _buildListTile(
+                  'Face-to-Face Verification',
+                  _isF2fVerified ? 'Verified — met in person' : 'Complete a meetup to verify',
+                  Icons.handshake_rounded,
+                  isDarkMode,
+                  trailing: true,
+                  onTap: _openF2fVerification,
                 ),
                 _buildDivider(isDarkMode),
                 _buildListTile('Password Management', 'Update your credentials', Icons.password_rounded, isDarkMode, trailing: true, onTap: _showPasswordManagement),

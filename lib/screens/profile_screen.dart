@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geotransact_habit_tracker/theme/app_theme.dart';
 import 'package:geotransact_habit_tracker/providers/user_posts_provider.dart';
 import 'package:geotransact_habit_tracker/providers/wishlist_provider.dart';
+import 'package:geotransact_habit_tracker/screens/id_verification_screen.dart';
+import 'package:geotransact_habit_tracker/screens/phone_verification_screen.dart';
+import 'package:geotransact_habit_tracker/screens/f2f_verification_screen.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -19,7 +22,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isLoading = false;
   int _totalListings = 0;
   int _completedListings = 0;
-  int _karmaPoints = 0;
+  int _geoPoints = 0;
   int _ecoScore = 0;
   String _userRole = 'user';
   
@@ -58,7 +61,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       
       final userData = await supabase
           .from('users')
-          .select('eco_score, role, is_id_verified, is_phone_verified, is_f2f_verified, meetup_accuracy, vacation_mode, trade_preferences, meetup_landmarks, social_links, badges')
+          .select('eco_score, role, karma_points, phone, is_id_verified, is_phone_verified, is_f2f_verified, meetup_accuracy, vacation_mode, trade_preferences, meetup_landmarks, social_links, badges')
           .eq('id', user.id)
           .maybeSingle();
 
@@ -68,7 +71,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         _completedListings =
             posts.where((p) => p['status'] == 'completed' || p['is_completed'] == true).length;
         _userListings = posts;
-        _karmaPoints = userData?['karma_points'] ?? 0;
+        _geoPoints = userData?['karma_points'] ?? 0;
         _ecoScore = userData?['eco_score'] ?? 0;
         _userRole = userData?['role'] ?? 'user';
         
@@ -95,6 +98,30 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         navigator.pushNamedAndRemoveUntil('/login', (route) => false);
       });
     }
+  }
+
+  Future<void> _openIdVerification() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const IdVerificationScreen()),
+    );
+    _loadStats();
+  }
+
+  Future<void> _openPhoneVerification() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const PhoneVerificationScreen()),
+    );
+    _loadStats();
+  }
+
+  Future<void> _openF2fVerification() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const F2fVerificationScreen()),
+    );
+    _loadStats();
   }
 
   Future<void> _toggleVacationMode(bool value) async {
@@ -254,11 +281,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _buildTierBadge(Icons.assignment_ind_rounded, _isIdVerified ? 'ID Verified' : 'ID Not Linked', _isIdVerified),
+              GestureDetector(
+                onTap: _openIdVerification,
+                child: _buildTierBadge(Icons.assignment_ind_rounded, _isIdVerified ? 'ID Verified' : 'ID Not Linked', _isIdVerified),
+              ),
               const SizedBox(width: 8),
-              _buildTierBadge(Icons.phone_android_rounded, _isPhoneVerified ? 'Mobile Linked' : 'Phone Not Linked', _isPhoneVerified),
+              GestureDetector(
+                onTap: _openPhoneVerification,
+                child: _buildTierBadge(Icons.phone_android_rounded, _isPhoneVerified ? 'Mobile Linked' : 'Phone Not Linked', _isPhoneVerified),
+              ),
               const SizedBox(width: 8),
-              _buildTierBadge(Icons.handshake_rounded, _isF2fVerified ? 'Face-to-Face' : 'F2F Pending', _isF2fVerified),
+              GestureDetector(
+                onTap: _openF2fVerification,
+                child: _buildTierBadge(Icons.handshake_rounded, _isF2fVerified ? 'Face-to-Face' : 'F2F Pending', _isF2fVerified),
+              ),
             ],
           ),
         ],
@@ -327,12 +363,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         return Row(
           children: [
             _buildGlassStatCard(
-              'Karma', 
-              '$_karmaPoints', 
+              'Geo Points', 
+              '$_geoPoints', 
               Icons.star_rounded, 
               const Color(0xFFFFD700), 
               isDark,
-              onTap: _showKarmaTrustDetails,
+              onTap: _showGeoPointsDetails,
             ),
             SizedBox(width: spacing),
             _buildGlassStatCard(
@@ -859,13 +895,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   String _getTrustLevelTitle() {
-    if (_karmaPoints >= 500) return 'Elite Swapper';
-    if (_karmaPoints >= 200) return 'Pro Swapper';
-    if (_karmaPoints >= 50) return 'Trusted Trader';
+    if (_geoPoints >= 500) return 'Elite Swapper';
+    if (_geoPoints >= 200) return 'Pro Swapper';
+    if (_geoPoints >= 50) return 'Trusted Trader';
     return 'Rookie';
   }
 
-  void _showKarmaTrustDetails() {
+  void _showGeoPointsDetails() {
     final title = _getTrustLevelTitle();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
@@ -887,11 +923,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             const SizedBox(height: 16),
             Text(title, style: GoogleFonts.outfit(fontSize: 24, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
             const SizedBox(height: 8),
-            Text('Current Karma: $_karmaPoints', style: GoogleFonts.outfit(color: Colors.grey)),
+            Text('Current Geo Points: $_geoPoints', style: GoogleFonts.outfit(color: Colors.grey)),
             const SizedBox(height: 24),
-            _buildTrustLevelRow('Elite Swapper', '500+ Karma', _karmaPoints >= 500, isDark),
-            _buildTrustLevelRow('Pro Swapper', '200+ Karma', _karmaPoints >= 200, isDark),
-            _buildTrustLevelRow('Trusted Trader', '50+ Karma', _karmaPoints >= 50, isDark),
+            _buildTrustLevelRow('Elite Swapper', '500+ Geo Points', _geoPoints >= 500, isDark),
+            _buildTrustLevelRow('Pro Swapper', '200+ Geo Points', _geoPoints >= 200, isDark),
+            _buildTrustLevelRow('Trusted Trader', '50+ Geo Points', _geoPoints >= 50, isDark),
             _buildTrustLevelRow('Rookie', 'Starting point', true, isDark),
             const SizedBox(height: 32),
           ],

@@ -1718,7 +1718,7 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
         'is_completed': true,
       }).eq('id', widget.postId);
 
-      // 2. Add Karma Points to Seller (skip gracefully if column not yet in DB)
+      // 2. Add Geo Points to Seller (skip gracefully if column not yet in DB)
       try {
         final sellerResponse = await supabase
             .from('users')
@@ -1731,7 +1731,22 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
           'karma_points': currentKarma + 10,
         }).eq('id', widget.sellerId);
       } catch (karmaError) {
-        debugPrint('Karma update skipped (column may not exist yet): $karmaError');
+        debugPrint('Geo Points update skipped (column may not exist yet): $karmaError');
+      }
+
+      // 3. Mark both users as Face-to-Face verified (in-person handshake done)
+      try {
+        final currentUserId = supabase.auth.currentUser?.id;
+        if (currentUserId != null) {
+          await supabase.from('users').update({
+            'is_f2f_verified': true,
+          }).eq('id', currentUserId);
+        }
+        await supabase.from('users').update({
+          'is_f2f_verified': true,
+        }).eq('id', widget.sellerId);
+      } catch (f2fError) {
+        debugPrint('F2F verification update skipped: $f2fError');
       }
 
       if (mounted) {
