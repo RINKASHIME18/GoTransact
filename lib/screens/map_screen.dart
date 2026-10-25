@@ -611,7 +611,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
   }
 
-  /// A Flutter-drawn satellite-style radar map for web preview (no API key needed)
+  /// Radar map uses a stable no-key tile source so the map renders without
+  /// provider watermarks or secret configuration.
   Widget _buildFlutterMap() {
     return FlutterMap(
       mapController: flutterMapController,
@@ -621,10 +622,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ),
       children: [
         TileLayer(
-          urlTemplate: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-          subdomains: const ['a', 'b', 'c', 'd'],
-          userAgentPackageName: 'com.example.geotransact',
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          userAgentPackageName: 'com.geotransact.app',
           retinaMode: RetinaMode.isHighDensity(context),
+          maxZoom: 19,
         ),
         CircleLayer(
           circles: [
