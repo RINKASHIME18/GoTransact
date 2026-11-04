@@ -1,7 +1,7 @@
 {
   "version": 2,
   "installCommand": "true",
-  "buildCommand": "bash scripts/vercel-build.sh",
+  "buildCommand": "node scripts/vercel-build.mjs",
   "outputDirectory": "build/web",
   "rewrites": [
     {
