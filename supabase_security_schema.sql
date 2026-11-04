@@ -44,13 +44,14 @@ BEGIN
     SELECT count(*) INTO login_count FROM security_logs WHERE event_type = 'login_success' AND created_at > NOW() - INTERVAL '24 hours';
     SELECT count(*) INTO failed_count FROM security_logs WHERE event_type = 'login_failed' AND created_at > NOW() - INTERVAL '24 hours';
     
-    -- API estimate based on total logs for the demo
-    SELECT count(*) INTO api_estimate FROM security_logs WHERE created_at > NOW() - INTERVAL '24 hours';
+    SELECT count(*) INTO api_estimate
+    FROM security_logs
+    WHERE event_type = 'api_call' AND created_at > NOW() - INTERVAL '24 hours';
 
     RETURN json_build_object(
         'logins_24h', login_count,
         'failed_attempts', failed_count,
-        'api_calls', api_estimate * 12 -- simulated multiplier for demo
+        'api_calls', api_estimate
     );
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

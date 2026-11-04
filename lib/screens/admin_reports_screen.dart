@@ -14,6 +14,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
   final supabase = Supabase.instance.client;
   List<Map<String, dynamic>> _reports = [];
   bool _isLoading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -22,7 +23,11 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
   }
 
   Future<void> _fetchReports() async {
-    setState(() => _isLoading = true);
+    if (!mounted) return;
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
       // Fetch reports without joins to avoid missing foreign key errors
       final reportsData = await supabase
@@ -55,13 +60,20 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
         });
       }
 
+      if (!mounted) return;
       setState(() {
         _reports = fullReports;
         _isLoading = false;
+        _loadError = null;
       });
     } catch (e) {
       debugPrint('Error fetching reports: $e');
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = e.toString();
+        });
+      }
     }
   }
 
@@ -87,7 +99,29 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
 
     return Column(
       children: [
-        if (_reports.isEmpty)
+        if (_loadError != null)
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.error_outline, color: Colors.redAccent, size: 40),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Could not load reports: $_loadError',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.outfit(color: Colors.redAccent),
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton(onPressed: _fetchReports, child: const Text('Retry')),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else if (_reports.isEmpty)
           Expanded(child: _buildEmptyState(isDark))
         else
           Expanded(

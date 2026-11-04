@@ -55,6 +55,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
   List<_TopUser> _topUsers = [];
 
   bool _isLoading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -64,7 +65,10 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
 
   Future<void> _loadAll() async {
     if (!mounted) return;
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     await Future.wait([_loadSummary(), _loadMonthlyChart(), _loadDonut(), _loadTopUsers()]);
     if (mounted) setState(() => _isLoading = false);
   }
@@ -82,18 +86,20 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
             .select('id, posts!inner(is_swap, is_sale)')
             .eq(type == 'swap' ? 'posts.is_swap' : 'posts.is_sale', true)
             .gte('completed_at', _monthKey(m) + '-01')
-            .lt('completed_at', _monthKey(DateTime(m.year, m.month + 1)) + '-01');
-        return (res as List).length;
+            .lt('completed_at', _monthKey(DateTime(m.year, m.month + 1)) + '-01')
+            .count(CountOption.exact);
+        return res.count;
       }
 
       Future<int> fetchFailed(DateTime m) async {
         final res = await supabase
             .from('posts')
             .select('id')
-            .eq('status', 'deleted')
+            .eq('status', 'cancelled')
             .gte('created_at', _monthKey(m) + '-01')
-            .lt('created_at', _monthKey(DateTime(m.year, m.month + 1)) + '-01');
-        return (res as List).length;
+            .lt('created_at', _monthKey(DateTime(m.year, m.month + 1)) + '-01')
+            .count(CountOption.exact);
+        return res.count;
       }
 
       final results = await Future.wait([
@@ -116,6 +122,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
       }
     } catch (e) {
       debugPrint('Analytics summary error: $e');
+      if (mounted) setState(() => _loadError ??= 'Summary metrics: $e');
     }
   }
 
@@ -136,16 +143,18 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
             .select('id, posts!inner(is_swap)')
             .eq('posts.is_swap', true)
             .gte('completed_at', '$key-01')
-            .lt('completed_at', '$next-01');
+            .lt('completed_at', '$next-01')
+            .count(CountOption.exact);
             
         final saleData = await supabase
             .from('transactions')
             .select('id, posts!inner(is_sale)')
             .eq('posts.is_sale', true)
             .gte('completed_at', '$key-01')
-            .lt('completed_at', '$next-01');
+            .lt('completed_at', '$next-01')
+            .count(CountOption.exact);
 
-        stats.add(_MonthlyStat(DateFormat('MMM').format(m), (swapData as List).length, (saleData as List).length));
+        stats.add(_MonthlyStat(DateFormat('MMM').format(m), swapData.count, saleData.count));
       }
       if (mounted) {
         setState(() => _monthlyStats = stats);
@@ -153,6 +162,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     } catch (e) {
       debugPrint('Monthly chart error: $e');
       if (mounted) setState(() => _monthlyStats = []);
+      if (mounted) setState(() => _loadError ??= 'Monthly chart: $e');
     }
   }
 
@@ -163,18 +173,24 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
       final next = _monthKey(DateTime(m.year, m.month + 1));
 
       Future<int> count(String status) async {
-        final r = await supabase.from('posts').select('id').eq('status', status).gte('created_at', '$key-01').lt('created_at', '$next-01');
-        return r.length;
+        final r = await supabase.from('posts').select('id').eq('status', status)
+            .gte('created_at', '$key-01').lt('created_at', '$next-01')
+            .count(CountOption.exact);
+        return r.count;
       }
 
-      final results = await Future.wait([count('active'), count('pending'), count('cancelled'), count('deleted')]);
+      final results = await Future.wait([count('completed'), count('pending'), count('cancelled'), count('deleted')]);
       if (mounted) {
-        _completed = results[0]; _pending = results[1];
-        _cancelled = results[2]; _flagged  = results[3];
+        setState(() {
+          _completed = results[0];
+          _pending = results[1];
+          _cancelled = results[2];
+          _flagged = results[3];
+        });
       }
     } catch (e) {
       debugPrint('Donut error: $e');
-      if (mounted) { _completed = 40; _pending = 15; _cancelled = 10; _flagged = 5; }
+      if (mounted) setState(() => _loadError ??= 'Status breakdown: $e');
     }
   }
 
@@ -187,22 +203,36 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
       // Query actual completed transactions
       final txData = await supabase
           .from('transactions')
-          .select('seller_id, post:posts(is_swap, is_sale), seller:users!transactions_seller_id_fkey(name, trust_score)')
+          .select('seller_id, post_id')
           .gte('completed_at', '$key-01')
           .lt('completed_at', '$next-01');
 
       final txs = List<Map<String, dynamic>>.from(txData);
+      final sellerIds = txs.map((tx) => tx['seller_id'] as String?).whereType<String>().toSet();
+      final postIds = txs.map((tx) => tx['post_id'] as String?).whereType<String>().toSet();
+      final userRows = sellerIds.isEmpty
+          ? <Map<String, dynamic>>[]
+          : List<Map<String, dynamic>>.from(
+              await supabase.from('users').select('id, name, trust_score').inFilter('id', sellerIds.toList()),
+            );
+      final postRows = postIds.isEmpty
+          ? <Map<String, dynamic>>[]
+          : List<Map<String, dynamic>>.from(
+              await supabase.from('posts').select('id, is_swap, is_sale').inFilter('id', postIds.toList()),
+            );
+      final usersById = {for (final row in userRows) row['id'] as String: row};
+      final postsById = {for (final row in postRows) row['id'] as String: row};
       final map = <String, Map<String, dynamic>>{};
 
       for (final tx in txs) {
         final sellerId = tx['seller_id'] as String? ?? '';
         if (sellerId.isEmpty) continue;
 
-        final seller = tx['seller'] as Map? ?? {};
-        final post = tx['post'] as Map? ?? {};
+        final seller = usersById[sellerId] ?? {};
+        final post = postsById[tx['post_id']] ?? {};
         
-        final name = seller['name'] ?? 'User';
-        final trust = seller['trust_score'] ?? 100;
+        final name = seller['name']?.toString() ?? 'User';
+        final trust = (seller['trust_score'] as num?)?.toInt() ?? 100;
         final isSwap = post['is_swap'] == true;
         final isSale = post['is_sale'] == true;
 
@@ -234,6 +264,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     } catch (e) {
       debugPrint('Top users error: $e');
       if (mounted) setState(() => _topUsers = []);
+      if (mounted) setState(() => _loadError ??= 'Top performers: $e');
     }
   }
 
@@ -264,6 +295,22 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildTopBar(),
+          if (_loadError != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.redAccent.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.redAccent.withOpacity(0.25)),
+              ),
+              child: Text(
+                'Some analytics data could not be loaded: $_loadError',
+                style: const TextStyle(color: Colors.redAccent),
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           _buildSummaryCards(),
           const SizedBox(height: 28),
@@ -366,7 +413,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
       const SizedBox(width: 16),
       _buildSummaryCard('Successful Sales', _sales, _salesPct, Icons.storefront_rounded, Colors.green),
       const SizedBox(width: 16),
-      _buildSummaryCard('Failed / Cancelled', _failed, _failedPct, Icons.cancel_outlined, Colors.redAccent),
+      _buildSummaryCard('Cancelled Listings', _failed, _failedPct, Icons.cancel_outlined, Colors.redAccent),
       const SizedBox(width: 16),
       _buildSummaryCard('Total Volume', _swaps + _sales, _swapsPct + _salesPct, Icons.bar_chart_rounded, Colors.purple),
     ]);
@@ -419,7 +466,12 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
         SizedBox(
           height: 220,
           child: _monthlyStats.isEmpty
-              ? const Center(child: Text('No data', style: TextStyle(color: Colors.white38)))
+              ? Center(
+                  child: Text(
+                    _loadError == null ? 'No data' : 'Chart data unavailable',
+                    style: const TextStyle(color: Colors.white38),
+                  ),
+                )
               : BarChart(
                   BarChartData(
                     alignment: BarChartAlignment.spaceAround,
@@ -505,7 +557,12 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
         SizedBox(
           height: 180,
           child: total == 0
-              ? const Center(child: Text('No data', style: TextStyle(color: Colors.white38)))
+              ? Center(
+                  child: Text(
+                    _loadError == null ? 'No data' : 'Status data unavailable',
+                    style: const TextStyle(color: Colors.white38),
+                  ),
+                )
               : Stack(alignment: Alignment.center, children: [
                   PieChart(PieChartData(sections: sections, centerSpaceRadius: 50, sectionsSpace: 3, startDegreeOffset: -90)),
                   Column(mainAxisSize: MainAxisSize.min, children: [
@@ -564,7 +621,15 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
         const Divider(color: Colors.white10),
         const SizedBox(height: 4),
         if (_topUsers.isEmpty)
-          const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No activity this month', style: TextStyle(color: Colors.white38))))
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Center(
+              child: Text(
+                _loadError == null ? 'No activity this month' : 'Top performers unavailable',
+                style: const TextStyle(color: Colors.white38),
+              ),
+            ),
+          )
         else
           ..._topUsers.asMap().entries.map((e) => _buildPerformerRow(e.key, e.value)),
       ]),

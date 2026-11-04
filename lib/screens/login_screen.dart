@@ -49,14 +49,6 @@ class _LoginScreenState extends State<LoginScreen> {
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
 
-    // BACKDOOR: Admin Login para sa testing
-    if (email == 'admin' && password == 'admin') {
-      Future.delayed(const Duration(milliseconds: 50), () {
-        if (context.mounted) Navigator.pushReplacementNamed(context, '/admin');
-      });
-      return;
-    }
-
     setState(() => _isLoading = true);
     try {
       await supabase.auth.signInWithPassword(

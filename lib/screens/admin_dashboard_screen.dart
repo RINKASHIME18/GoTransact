@@ -29,14 +29,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   bool _isAdmin = false;
 
   // Stats
-  int _totalPosts = 0;
   int _activePosts = 0;
-  int _completedPosts = 0;
   int _totalUsers = 0;
   int _pendingReports = 0;
   int _pendingModerationCount = 0;
   int _pendingVerifications = 0;
   bool _isLoadingStats = true;
+  String? _statsError;
+  String? _roleError;
   // Safe setState to avoid MouseTracker assertion
   void _safeSetState(VoidCallback fn) {
     if (!mounted) return;
@@ -51,6 +51,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   List<Map<String, dynamic>> _reports = [];
   List<Map<String, dynamic>> _securityLogs = [];
   List<Map<String, dynamic>> _verificationRequests = [];
+  String? _postsError;
+  String? _usersError;
+  String? _reportsError;
+  String? _securityError;
+  String? _verificationsError;
+  bool _isLoadingPosts = true;
+  bool _isLoadingUsers = true;
+  bool _isLoadingReports = true;
+  bool _isLoadingSecurity = true;
+  bool _isLoadingVerifications = true;
 
   // Security Stats
   int _logins24h = 0;
@@ -83,21 +93,43 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Future<void> _checkAdminRole() async {
     final user = supabase.auth.currentUser;
     if (user == null) {
-      if (mounted) _safeSetState(() { _isAdmin = true; _isCheckingRole = false; });
-      _refreshAll();
+      if (mounted) {
+        setState(() {
+          _isAdmin = false;
+          _isCheckingRole = false;
+        });
+      }
       return;
     }
     try {
       final userData = await supabase.from('users').select('role').eq('id', user.id).maybeSingle();
-      if (mounted)        _safeSetState(() { _isAdmin = (userData?['role'] ?? 'user') == 'admin'; _isCheckingRole = false; });
-      if (_isAdmin) _refreshAll();
-    } catch (_) {
-      if (mounted) _safeSetState(() { _isAdmin = true; _isCheckingRole = false; });
-      _refreshAll();
+      final isAdmin = userData?['role'] == 'admin';
+      if (mounted) {
+        setState(() {
+          _isAdmin = isAdmin;
+          _isCheckingRole = false;
+        });
+      }
+      if (isAdmin) _refreshAll();
+    } catch (e) {
+      debugPrint('Admin role check failed: $e');
+      if (mounted) {
+        setState(() {
+          _isAdmin = false;
+          _isCheckingRole = false;
+          _roleError = e.toString();
+        });
+      }
     }
   }
 
   void _refreshAll() {
+    _statsError = null;
+    _postsError = null;
+    _usersError = null;
+    _reportsError = null;
+    _securityError = null;
+    _verificationsError = null;
     _loadStats();
     _loadPosts();
     _loadUsers();
@@ -108,26 +140,39 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Future<void> _loadStats() async {
     if (!mounted) return;
-        _safeSetState(() => _isLoadingStats = true);
+    setState(() {
+      _isLoadingStats = true;
+      _statsError = null;
+    });
     try {
-      // Reverting to compatible syntax for your version
-      final posts = await supabase.from('posts').select('id');
-      final activePosts = await supabase.from('posts').select('id').eq('status', 'active').neq('is_completed', true);
-      final completedPosts = await supabase.from('posts').select('id').eq('is_completed', true);
-      final users = await supabase.from('users').select('id');
-      final reports = await supabase.from('user_reports').select('report_id').eq('status', 'Pending');
-      final pendingModeration = await supabase.from('posts').select('id').eq('approval_status', 'pending');
+      final counts = await Future.wait([
+        supabase.from('posts').select('id').eq('status', 'active').neq('is_completed', true).count(CountOption.exact).then((r) => r.count),
+        supabase.from('users').select('id').count(CountOption.exact).then((r) => r.count),
+        supabase.from('user_reports').select('report_id').eq('status', 'Pending').count(CountOption.exact).then((r) => r.count),
+        supabase.from('posts').select('id').eq('approval_status', 'pending').count(CountOption.exact).then((r) => r.count),
+        supabase.from('verification_requests').select('id').eq('status', 'pending').count(CountOption.exact).then((r) => r.count),
+      ]);
       
       if (mounted) {
-        _safeSetState(() { _totalPosts = posts.length; _activePosts = activePosts.length; _completedPosts = completedPosts.length; _totalUsers = users.length; _pendingReports = reports.length; _pendingModerationCount = pendingModeration.length; _isLoadingStats = false; });
+        setState(() {
+          _activePosts = counts[0];
+          _totalUsers = counts[1];
+          _pendingReports = counts[2];
+          _pendingModerationCount = counts[3];
+          _pendingVerifications = counts[4];
+          _isLoadingStats = false;
+        });
       }
     } catch (e) {
-      debugPrint('❌ Dashboard Stats Error: $e');
+      debugPrint('Dashboard stats error: $e');
       if (mounted) {
-        _safeSetState(() => _isLoadingStats = false);
+        setState(() {
+          _isLoadingStats = false;
+          _statsError = e.toString();
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Database Error: $e'),
+            content: Text('Could not load dashboard metrics: $e'),
             backgroundColor: Colors.redAccent,
             duration: const Duration(seconds: 10),
             action: SnackBarAction(label: 'Retry', textColor: Colors.white, onPressed: _refreshAll),
@@ -138,20 +183,51 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _loadPosts() async {
+    if (mounted) setState(() => _isLoadingPosts = true);
     try {
       final data = await supabase.from('posts').select().order('created_at', ascending: false);
-        if (mounted) _safeSetState(() => _posts = List<Map<String, dynamic>>.from(data));
-    } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _posts = List<Map<String, dynamic>>.from(data);
+          _postsError = null;
+          _isLoadingPosts = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Load posts error: $e');
+      if (mounted) {
+        setState(() {
+          _postsError = e.toString();
+          _isLoadingPosts = false;
+        });
+      }
+    }
   }
 
   Future<void> _loadUsers() async {
+    if (mounted) setState(() => _isLoadingUsers = true);
     try {
       final data = await supabase.from('users').select().order('created_at', ascending: true);
-        if (mounted) _safeSetState(() => _users = List<Map<String, dynamic>>.from(data));
-    } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _users = List<Map<String, dynamic>>.from(data);
+          _usersError = null;
+          _isLoadingUsers = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Load users error: $e');
+      if (mounted) {
+        setState(() {
+          _usersError = e.toString();
+          _isLoadingUsers = false;
+        });
+      }
+    }
   }
 
   Future<void> _loadVerifications() async {
+    if (mounted) setState(() => _isLoadingVerifications = true);
     try {
       final data = await supabase
           .from('verification_requests')
@@ -173,13 +249,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       }
 
       if (mounted) {
-        _safeSetState(() {
+        setState(() {
           _verificationRequests = rows;
-          _pendingVerifications = rows.where((r) => r['status'] == 'pending').length;
+          _verificationsError = null;
+          _isLoadingVerifications = false;
         });
       }
     } catch (e) {
-      debugPrint('❌ Load verifications error: $e');
+      debugPrint('Load verifications error: $e');
+      if (mounted) {
+        setState(() {
+          _verificationsError = e.toString();
+          _isLoadingVerifications = false;
+        });
+      }
     }
   }
 
@@ -247,6 +330,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _loadReports() async {
+    if (mounted) setState(() => _isLoadingReports = true);
     try {
       final reportsData = await supabase.from('user_reports')
           .select()
@@ -275,14 +359,32 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         });
       }
       
-      if (mounted) _safeSetState(() => _reports = fullReports);
+      if (mounted) {
+        setState(() {
+          _reports = fullReports;
+          _reportsError = null;
+          _isLoadingReports = false;
+        });
+      }
     } catch (e) {
       debugPrint('Error loading user_reports: $e');
+      if (mounted) {
+        setState(() {
+          _reportsError = e.toString();
+          _isLoadingReports = false;
+        });
+      }
     }
   }
 
   void _loadSecurityData() {
     try {
+      if (mounted) {
+        setState(() {
+          _securityError = null;
+          _isLoadingSecurity = true;
+        });
+      }
       _securityStreamSub?.cancel();
       // Listen to real-time changes on the security_logs table
       _securityStreamSub = supabase
@@ -301,36 +403,58 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             return tB.compareTo(tA);
           });
 
-        _safeSetState(() {
+        setState(() {
           _securityLogs = sortedData;
+          _securityError = null;
+          _isLoadingSecurity = false;
         });
 
         // Trigger metrics recalculation whenever a new log arrives
         _updateSecurityMetrics();
       }, onError: (err) {
         debugPrint('Security stream error: $err');
+        if (mounted) {
+          setState(() {
+            _securityError = err.toString();
+            _isLoadingSecurity = false;
+          });
+        }
       });
     } catch (e) {
       debugPrint('Error starting security stream: $e');
+      if (mounted) {
+        setState(() {
+          _securityError = e.toString();
+          _isLoadingSecurity = false;
+        });
+      }
     }
   }
 
   Future<void> _updateSecurityMetrics() async {
     try {
-      final stats = await supabase.rpc('get_security_stats');
-      if (mounted && stats != null) {
-        _safeSetState(() {
-          _logins24h = stats['logins_24h'] ?? 0;
-          _failedAttempts = stats['failed_attempts'] ?? 0;
-          _apiCalls = stats['api_calls'] ?? 0;
+      final since = DateTime.now().toUtc().subtract(const Duration(hours: 24)).toIso8601String();
+      final counts = await Future.wait([
+        supabase.from('security_logs').select('id')
+            .inFilter('event_type', ['login_success', 'user_login'])
+            .gte('created_at', since).count(CountOption.exact).then((r) => r.count),
+        supabase.from('security_logs').select('id')
+            .inFilter('event_type', ['login_failed', 'failed_login_attempt'])
+            .gte('created_at', since).count(CountOption.exact).then((r) => r.count),
+        supabase.from('security_logs').select('id')
+            .eq('event_type', 'api_call')
+            .gte('created_at', since).count(CountOption.exact).then((r) => r.count),
+      ]);
+      if (mounted) {
+        setState(() {
+          _logins24h = counts[0];
+          _failedAttempts = counts[1];
+          _apiCalls = counts[2];
         });
       }
     } catch (e) {
-      debugPrint('RPC error get_security_stats: $e');
-      if (mounted) {
-        // Fallback for live demo if RPC is not yet executed
-        _safeSetState(() { _logins24h = 124; _failedAttempts = 3; _apiCalls = 1540; });
-      }
+      debugPrint('Security metrics error: $e');
+      if (mounted) setState(() => _securityError = e.toString());
     }
   }
 
@@ -614,31 +738,35 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ResponsiveLayout(
             mobile: Column(
               children: [
-                _buildStatCard('Total Users', '$_totalUsers', Icons.people_rounded, Colors.blue),
+                _buildStatCard('Total Users', _isLoadingStats ? '...' : '$_totalUsers', Icons.people_rounded, Colors.blue),
                 const SizedBox(height: 12),
-                _buildStatCard('Pending Moderation', '$_pendingModerationCount', Icons.rate_review_rounded, Colors.amber),
+                _buildStatCard('Pending Moderation', _isLoadingStats ? '...' : '$_pendingModerationCount', Icons.rate_review_rounded, Colors.amber),
                 const SizedBox(height: 12),
-                _buildStatCard('Active Listings', '$_activePosts', Icons.shopping_bag_rounded, Colors.green),
+                _buildStatCard('Active Listings', _isLoadingStats ? '...' : '$_activePosts', Icons.shopping_bag_rounded, Colors.green),
                 const SizedBox(height: 12),
-                _buildStatCard('Risk Alerts', '$_pendingReports', Icons.warning_rounded, Colors.redAccent),
+                _buildStatCard('Risk Alerts', _isLoadingStats ? '...' : '$_pendingReports', Icons.warning_rounded, Colors.redAccent),
                 const SizedBox(height: 12),
-                _buildStatCard('Pending Verifications', '$_pendingVerifications', Icons.badge_rounded, Colors.cyanAccent),
+                _buildStatCard('Pending Verifications', _isLoadingStats ? '...' : '$_pendingVerifications', Icons.badge_rounded, Colors.cyanAccent),
               ],
             ),
             desktop: Row(
               children: [
-                Expanded(child: _buildStatCard('Total Users', '$_totalUsers', Icons.people_rounded, Colors.blue)),
+                Expanded(child: _buildStatCard('Total Users', _isLoadingStats ? '...' : '$_totalUsers', Icons.people_rounded, Colors.blue)),
                 const SizedBox(width: 20),
-                Expanded(child: _buildStatCard('Pending Moderation', '$_pendingModerationCount', Icons.rate_review_rounded, Colors.amber)),
+                Expanded(child: _buildStatCard('Pending Moderation', _isLoadingStats ? '...' : '$_pendingModerationCount', Icons.rate_review_rounded, Colors.amber)),
                 const SizedBox(width: 20),
-                Expanded(child: _buildStatCard('Active Listings', '$_activePosts', Icons.shopping_bag_rounded, Colors.green)),
+                Expanded(child: _buildStatCard('Active Listings', _isLoadingStats ? '...' : '$_activePosts', Icons.shopping_bag_rounded, Colors.green)),
                 const SizedBox(width: 20),
-                Expanded(child: _buildStatCard('Risk Alerts', '$_pendingReports', Icons.warning_rounded, Colors.redAccent)),
+                Expanded(child: _buildStatCard('Risk Alerts', _isLoadingStats ? '...' : '$_pendingReports', Icons.warning_rounded, Colors.redAccent)),
                 const SizedBox(width: 20),
-                Expanded(child: _buildStatCard('Pending Verifications', '$_pendingVerifications', Icons.badge_rounded, Colors.cyanAccent)),
+                Expanded(child: _buildStatCard('Pending Verifications', _isLoadingStats ? '...' : '$_pendingVerifications', Icons.badge_rounded, Colors.cyanAccent)),
               ],
             ),
           ),
+          if (_statsError != null) ...[
+            const SizedBox(height: 12),
+            _buildLoadError('Metrics could not be loaded: $_statsError', _loadStats),
+          ],
           const SizedBox(height: 32),
           ResponsiveLayout(
             mobile: Column(
@@ -682,6 +810,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  Widget _buildLoadError(String message, VoidCallback onRetry) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.redAccent.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.redAccent.withOpacity(0.25)),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: Text(message, style: const TextStyle(color: Colors.redAccent))),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+
   Widget _buildRiskQueue() {
     return Container(
       padding: const EdgeInsets.all(24),
@@ -700,7 +846,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ],
           ),
           const SizedBox(height: 20),
-          if (_reports.isEmpty) 
+          if (_reportsError != null)
+            _buildLoadError('Reports could not be loaded: $_reportsError', _loadReports)
+          else if (_isLoadingReports)
+            const Center(child: CircularProgressIndicator())
+          else if (_reports.isEmpty)
             const Center(child: Padding(padding: EdgeInsets.all(40), child: Text('No high-risk alerts detected.', style: TextStyle(color: Colors.white38))))
           else
             ..._reports.take(5).map((r) => ReportCard(
@@ -1062,11 +1212,19 @@ Widget _buildUserManagement({Key? key}) {
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            itemCount: _filteredUsers.length,
-            itemBuilder: (context, index) => _buildUserRow(_filteredUsers[index]),
-          ),
+          child: _usersError != null
+              ? Center(child: _buildLoadError('Users could not be loaded: $_usersError', _loadUsers))
+              : _isLoadingUsers
+                  ? const Center(child: CircularProgressIndicator())
+              : _filteredUsers.isEmpty
+                  ? const Center(
+                      child: Text('No users match this filter.', style: TextStyle(color: Colors.white38)),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      itemCount: _filteredUsers.length,
+                      itemBuilder: (context, index) => _buildUserRow(_filteredUsers[index]),
+                    ),
         ),
       ],
     );
@@ -1379,7 +1537,11 @@ Widget _buildUserManagement({Key? key}) {
         ),
         Expanded(
           child: _filteredPosts.isEmpty
-              ? Center(
+              ? _postsError != null
+                  ? Center(child: _buildLoadError('Posts could not be loaded: $_postsError', _loadPosts))
+                  : _isLoadingPosts
+                      ? const Center(child: CircularProgressIndicator())
+                  : Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -1582,7 +1744,11 @@ Widget _buildUserManagement({Key? key}) {
         ),
         Expanded(
           child: _verificationRequests.isEmpty
-              ? const Center(
+              ? _verificationsError != null
+                  ? Center(child: _buildLoadError('Verifications could not be loaded: $_verificationsError', _loadVerifications))
+                  : _isLoadingVerifications
+                      ? const Center(child: CircularProgressIndicator())
+                  : const Center(
                   child: Text(
                     'No ID verification requests yet.',
                     style: TextStyle(color: Colors.white38),
@@ -1810,7 +1976,15 @@ Widget _buildUserManagement({Key? key}) {
           ),
         ),
         Expanded(
-          child: ResponsiveLayout(
+          child: _securityError != null
+              ? Center(child: _buildLoadError('Security logs could not be loaded: $_securityError', _loadSecurityData))
+              : _isLoadingSecurity
+                  ? const Center(child: CircularProgressIndicator())
+              : _securityLogs.isEmpty
+                  ? const Center(
+                      child: Text('No security events have been recorded.', style: TextStyle(color: Colors.white38)),
+                    )
+                  : ResponsiveLayout(
             mobile: ListView.builder(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: _securityLogs.length,
@@ -2002,9 +2176,20 @@ Widget _buildUserManagement({Key? key}) {
             const SizedBox(height: 24),
             const Text('ACCESS DENIED', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
-            const Text('Administrator account required for dashboard access.', style: TextStyle(color: Colors.white54)),
+            Text(
+              _roleError == null
+                  ? 'Sign in with an administrator account to access the dashboard.'
+                  : 'Could not verify administrator access: $_roleError',
+              style: const TextStyle(color: Colors.white54),
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 32),
-            ElevatedButton(onPressed: () => Navigator.of(context).pushReplacementNamed('/main'), child: const Text('Back to Home')),
+            ElevatedButton(
+              onPressed: () => Navigator.of(context).pushReplacementNamed(
+                supabase.auth.currentUser == null ? '/login' : '/main',
+              ),
+              child: const Text('Back to Home'),
+            ),
           ],
         ),
       ),

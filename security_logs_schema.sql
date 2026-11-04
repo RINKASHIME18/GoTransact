@@ -47,23 +47,18 @@ BEGIN
     -- Count successful logins in the last 24 hours
     SELECT COUNT(*) INTO v_logins_24h 
     FROM public.security_logs 
-    WHERE event_type = 'user_login' AND created_at >= NOW() - INTERVAL '1 day';
+    WHERE event_type IN ('login_success', 'user_login')
+      AND created_at >= NOW() - INTERVAL '1 day';
 
     -- Count failed attempts in the last 24 hours
     SELECT COUNT(*) INTO v_failed_attempts 
     FROM public.security_logs 
-    WHERE event_type = 'failed_login_attempt' AND created_at >= NOW() - INTERVAL '1 day';
+    WHERE event_type IN ('login_failed', 'failed_login_attempt')
+      AND created_at >= NOW() - INTERVAL '1 day';
 
-    -- For API calls, if you have an API Gateway you might track it elsewhere.
-    -- For this demo, we'll estimate it or pull from a generic 'api_call' event if it exists.
-    -- Alternatively, we just return a static/simulated number if not tracked in this table.
     SELECT COUNT(*) INTO v_api_calls 
     FROM public.security_logs 
     WHERE event_type = 'api_call' AND created_at >= NOW() - INTERVAL '1 day';
-    
-    IF v_api_calls = 0 THEN
-       v_api_calls := 1540; -- Demo fallback
-    END IF;
 
     RETURN json_build_object(
         'logins_24h', v_logins_24h,
