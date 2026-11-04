@@ -58,7 +58,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     try {
       final launched = await Supabase.instance.client.auth.signInWithOAuth(
         OAuthProvider.google,
-        redirectTo: kIsWeb ? null : 'geotransact://login-callback',
+        redirectTo: kIsWeb ? Uri.base.origin : 'geotransact://login-callback',
       );
       if (!launched && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -113,7 +113,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     // Navigate to OTP verification, passing the email.
     if (!mounted) return;
     Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => OtpVerificationScreen(email: _emailController.text.trim())));
+        builder: (_) =>
+            OtpVerificationScreen(email: _emailController.text.trim())));
   }
 
   @override
@@ -235,9 +236,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   icon: Icons.lock_rounded,
                                   isPassword: true,
                                   isPasswordVisible: _isPasswordVisible,
-                                  onToggle: () => setState(
-                                      () => _isPasswordVisible =
-                                          !_isPasswordVisible),
+                                  onToggle: () => setState(() =>
+                                      _isPasswordVisible = !_isPasswordVisible),
                                 ),
                                 const SizedBox(height: 15),
                                 _buildInput(
@@ -246,16 +246,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   icon: Icons.verified_user_rounded,
                                   isPassword: true,
                                   isPasswordVisible: _isConfirmVisible,
-                                  onToggle: () => setState(
-                                      () => _isConfirmVisible =
-                                          !_isConfirmVisible),
+                                  onToggle: () => setState(() =>
+                                      _isConfirmVisible = !_isConfirmVisible),
                                 ),
                                 const SizedBox(height: 35),
                                 SizedBox(
                                   width: double.infinity,
                                   child: ElevatedButton(
-                                    onPressed:
-                                        (_isLoading || _isGoogleLoading) ? null : _register,
+                                    onPressed: (_isLoading || _isGoogleLoading)
+                                        ? null
+                                        : _register,
                                     child: _isLoading
                                         ? const SizedBox(
                                             height: 20,
@@ -318,8 +318,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                             : Colors.black12,
                                       ),
                                       shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(16),
+                                        borderRadius: BorderRadius.circular(16),
                                       ),
                                     ),
                                     child: _isGoogleLoading

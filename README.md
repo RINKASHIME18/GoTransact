@@ -12,7 +12,11 @@ Flutter entry point for client-side routes.
    root.
 2. Deploy using the checked-in `vercel.json` settings. The build output is
    `build/web`.
-3. Copy the production URL assigned by Vercel.
+3. In **Project Settings → Environment Variables**, set `SUPABASE_URL` to the
+   Supabase project URL and `SUPABASE_ANON_KEY` to its public anon key. Enable
+   both for Production and Preview, then redeploy. Do not use the service-role
+   key.
+4. Copy the production URL assigned by Vercel.
 
 ## Enable Google sign-in
 
@@ -21,7 +25,8 @@ Google sign-in is handled by Supabase. After you have the Vercel production URL:
 1. In Supabase, open **Authentication → URL Configuration**. Set the **Site
    URL** to the production URL and add `https://<production-host>/**` to the
    **Redirect URLs** allow list. For Vercel preview deployments, add
-   `https://*.vercel.app/**` as well.
+   `https://*.vercel.app/**` as well. The Site URL/redirect target should be the
+   Vercel app, not the Supabase `/auth/v1/callback` endpoint.
 2. In **Authentication → Providers → Google**, enable Google and enter the
    OAuth client ID and client secret from Google Cloud Console.
 3. In Google Cloud Console, add this authorized redirect URI to the Google
@@ -36,7 +41,9 @@ Supabase service-role key in the app or Vercel environment variables.
 
 ```powershell
 flutter pub get
-flutter build web --release
+flutter build web --release `
+  --dart-define=SUPABASE_URL=https://your-project.supabase.co `
+  --dart-define=SUPABASE_ANON_KEY=your-public-anon-key
 ```
 
 The generated site is in `build/web`.

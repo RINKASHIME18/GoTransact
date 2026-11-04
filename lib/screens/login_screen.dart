@@ -88,7 +88,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final launched = await supabase.auth.signInWithOAuth(
         OAuthProvider.google,
-        redirectTo: kIsWeb ? null : 'geotransact://login-callback',
+        redirectTo: kIsWeb ? Uri.base.origin : 'geotransact://login-callback',
       );
       if (!launched && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -213,15 +213,15 @@ class _LoginScreenState extends State<LoginScreen> {
                             if (email.isEmpty || !email.contains('@')) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content:
-                                      Text('Please enter a valid email address.'),
+                                  content: Text(
+                                      'Please enter a valid email address.'),
                                 ),
                               );
                               return;
                             }
                             setSheetState(() => isSending = true);
-                            final err = await _authService
-                                .sendPasswordReset(email: email);
+                            final err = await _authService.sendPasswordReset(
+                                email: email);
                             setSheetState(() => isSending = false);
                             if (ctx.mounted) Navigator.pop(ctx);
                             if (mounted) {
@@ -423,7 +423,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                 SizedBox(
                                   width: double.infinity,
                                   child: ElevatedButton(
-                                    onPressed: (_isLoading || _isGoogleLoading) ? null : _login,
+                                    onPressed: (_isLoading || _isGoogleLoading)
+                                        ? null
+                                        : _login,
                                     child: _isLoading
                                         ? const SizedBox(
                                             height: 20,
@@ -486,8 +488,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                             : Colors.black12,
                                       ),
                                       shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(16),
+                                        borderRadius: BorderRadius.circular(16),
                                       ),
                                     ),
                                     child: _isGoogleLoading

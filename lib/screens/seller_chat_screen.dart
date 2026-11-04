@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path/path.dart' as p;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:geotransact_habit_tracker/providers/wishlist_provider.dart';
@@ -12,7 +15,7 @@ import 'package:geotransact_habit_tracker/theme/app_theme.dart';
 import 'package:geotransact_habit_tracker/screens/public_profile_screen.dart';
 import 'package:geotransact_habit_tracker/screens/item_detail_screen.dart';
 import 'package:geotransact_habit_tracker/widgets/meetup_radar_widget.dart';
-
+import 'package:geotransact_habit_tracker/utils/qr_image_decoder.dart';
 
 class SellerChatScreen extends ConsumerStatefulWidget {
   final String postId;
@@ -43,6 +46,7 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
   List<Map<String, dynamic>> _messages = [];
   bool _isTyping = false;
   bool _isUploadingImage = false;
+  bool _isProcessingHandshake = false;
   StreamSubscription? _subscription;
 
   // ── Meetup Radar State Machine ──
@@ -149,34 +153,35 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
 
     _meetupSessionSub = supabase
         .from('chat_sessions')
-        .stream(primaryKey: ['chat_id'])
-        .listen((rows) {
-          final row = rows.firstWhere(
-            (r) => r['chat_id'] == widget.postId,
-            orElse: () => {},
-          );
-          if (!mounted) return;
-          if (row.isEmpty) return;
+        .stream(primaryKey: ['chat_id']).listen((rows) {
+      final row = rows.firstWhere(
+        (r) => r['chat_id'] == widget.postId,
+        orElse: () => {},
+      );
+      if (!mounted) return;
+      if (row.isEmpty) return;
 
-          final isActive = row['meeting_active'] == true;
-          final proposerId = row['meetup_proposer_id'];
-          final accepted = row['meetup_accepted'] == true;
+      final isActive = row['meeting_active'] == true;
+      final proposerId = row['meetup_proposer_id'];
+      final accepted = row['meetup_accepted'] == true;
 
-          setState(() {
-            _meetingActive = isActive;
-            _meetupSessionId = row['chat_id'];
+      setState(() {
+        _meetingActive = isActive;
+        _meetupSessionId = row['chat_id'];
 
-            if (isActive) {
-              _meetupState = 'active';
-            } else if (accepted == false && proposerId == currentUserId) {
-              _meetupState = 'pending_sent';
-            } else if (accepted == false && proposerId != currentUserId && proposerId != null) {
-              _meetupState = 'pending_received';
-            } else {
-              _meetupState = 'idle';
-            }
-          });
-        });
+        if (isActive) {
+          _meetupState = 'active';
+        } else if (accepted == false && proposerId == currentUserId) {
+          _meetupState = 'pending_sent';
+        } else if (accepted == false &&
+            proposerId != currentUserId &&
+            proposerId != null) {
+          _meetupState = 'pending_received';
+        } else {
+          _meetupState = 'idle';
+        }
+      });
+    });
   }
 
   Future<void> _proposeMeetup() async {
@@ -200,7 +205,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
         if (widget.postId.isNotEmpty) 'post_id': widget.postId,
         'sender_id': currentUserId,
         'receiver_id': widget.sellerId,
-        'content': '[MEETUP_REQUEST]:Proposed a live meetup. Waiting for your response...',
+        'content':
+            '[MEETUP_REQUEST]:Proposed a live meetup. Waiting for your response...',
         'message_type': 'meetup_request',
       });
 
@@ -230,7 +236,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
         if (widget.postId.isNotEmpty) 'post_id': widget.postId,
         'sender_id': currentUserId,
         'receiver_id': widget.sellerId,
-        'content': '[MEETUP_ACTIVE]:Meetup accepted! Live radar is now active for both users.',
+        'content':
+            '[MEETUP_ACTIVE]:Meetup accepted! Live radar is now active for both users.',
         'message_type': 'meetup_active',
       });
 
@@ -307,15 +314,19 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: GoogleFonts.outfit(color: Colors.grey)),
+            child:
+                Text('Cancel', style: GoogleFonts.outfit(color: Colors.grey)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.green,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('Confirm', style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.bold)),
+            child: Text('Confirm',
+                style: GoogleFonts.outfit(
+                    color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -327,7 +338,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
       // Call the atomic Supabase RPC
       await supabase.rpc('mark_post_as_sold', params: {
         'p_post_id': widget.postId,
-        'p_buyer_id': widget.sellerId, // sellerId in this widget = the OTHER user
+        'p_buyer_id':
+            widget.sellerId, // sellerId in this widget = the OTHER user
         'p_final_price': null,
       });
 
@@ -444,7 +456,6 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
         'receiver_id': widget.sellerId,
         'content': text,
       });
-
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -480,7 +491,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (context) => PublicProfileScreen(userId: widget.sellerId),
+                builder: (context) =>
+                    PublicProfileScreen(userId: widget.sellerId),
               ),
             );
           },
@@ -521,7 +533,9 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                     Text(
                       widget.itemTitle,
                       style: GoogleFonts.outfit(
-                        color: isDark ? AppTheme.primary.withOpacity(0.8) : AppTheme.primary,
+                        color: isDark
+                            ? AppTheme.primary.withOpacity(0.8)
+                            : AppTheme.primary,
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                       ),
@@ -540,10 +554,13 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
             tooltip: 'Secure Handshake',
           ),
           // Mark as Sold — only visible to the post owner (seller)
-          if (_post != null && _post!['user_id'] == supabase.auth.currentUser?.id &&
-              _post!['item_status'] != 'sold' && _post!['is_completed'] != true)
+          if (_post != null &&
+              _post!['user_id'] == supabase.auth.currentUser?.id &&
+              _post!['item_status'] != 'sold' &&
+              _post!['is_completed'] != true)
             IconButton(
-              icon: const Icon(Icons.check_circle_outline_rounded, color: Colors.green),
+              icon: const Icon(Icons.check_circle_outline_rounded,
+                  color: Colors.green),
               tooltip: 'Mark as Sold',
               onPressed: _markAsSold,
             ),
@@ -588,7 +605,7 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                       if (_isTyping && index == _messages.length) {
                         return _buildTypingIndicator(isDark);
                       }
-                      
+
                       final msg = _messages[index];
                       final isMe = msg['sender_id'] == currentUserId;
                       return _buildMessageBubble(msg, isMe, isDark);
@@ -621,7 +638,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
             ),
             decoration: BoxDecoration(
               color: isDark ? AppTheme.surface : Colors.white,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
@@ -656,10 +674,14 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF2D3548).withOpacity(0.5) : const Color(0xFFF1F3F6),
+                      color: isDark
+                          ? const Color(0xFF2D3548).withOpacity(0.5)
+                          : const Color(0xFFF1F3F6),
                       borderRadius: BorderRadius.circular(24),
                       border: Border.all(
-                        color: isDark ? Colors.white10 : Colors.black.withOpacity(0.03),
+                        color: isDark
+                            ? Colors.white10
+                            : Colors.black.withOpacity(0.03),
                       ),
                     ),
                     child: TextField(
@@ -671,7 +693,9 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                       decoration: InputDecoration(
                         hintText: 'Type a message...',
                         hintStyle: GoogleFonts.outfit(
-                          color: isDark ? Colors.white30 : Colors.black.withOpacity(0.3),
+                          color: isDark
+                              ? Colors.white30
+                              : Colors.black.withOpacity(0.3),
                           fontSize: 14,
                         ),
                         border: InputBorder.none,
@@ -697,7 +721,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                         ),
                       ],
                     ),
-                    child: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
+                    child: const Icon(Icons.send_rounded,
+                        color: Colors.white, size: 20),
                   ),
                 ),
               ],
@@ -728,78 +753,78 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
       },
       child: Container(
         padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? AppTheme.glassSurface : Colors.white,
-        border: Border(
-          bottom: BorderSide(
-            color: isDark ? Colors.white10 : Colors.black12,
+        decoration: BoxDecoration(
+          color: isDark ? AppTheme.glassSurface : Colors.white,
+          border: Border(
+            bottom: BorderSide(
+              color: isDark ? Colors.white10 : Colors.black12,
+            ),
           ),
         ),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              if (imageUrl != null)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    imageUrl,
-                    width: 45,
-                    height: 45,
-                    fit: BoxFit.cover,
+        child: Column(
+          children: [
+            Row(
+              children: [
+                if (imageUrl != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(
+                      imageUrl,
+                      width: 45,
+                      height: 45,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        price,
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: AppTheme.primary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: GoogleFonts.outfit(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        color: isDark ? Colors.white : Colors.black87,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      price,
-                      style: GoogleFonts.outfit(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: AppTheme.primary,
-                      ),
-                    ),
-                  ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppTheme.primary.withOpacity(0.05),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.primary.withOpacity(0.1)),
+              ),
+              child: Text(
+                'Kasalukuyan mong pinag-uusapan ang item na $title na may presyong $price. Siguraduhing tugma ang detalye ng item bago makipag-deal para sa iwas-aberya sa inyong meetup.',
+                style: GoogleFonts.outfit(
+                  fontSize: 10.5,
+                  color: isDark ? Colors.white70 : Colors.black54,
+                  height: 1.4,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppTheme.primary.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.primary.withOpacity(0.1)),
             ),
-            child: Text(
-              'Kasalukuyan mong pinag-uusapan ang item na $title na may presyong $price. Siguraduhing tugma ang detalye ng item bago makipag-deal para sa iwas-aberya sa inyong meetup.',
-              style: GoogleFonts.outfit(
-                fontSize: 10.5,
-                color: isDark ? Colors.white70 : Colors.black54,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
-}
+    );
+  }
 
   Widget _buildSafetyBanner() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -842,12 +867,20 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: color?.withValues(alpha: 0.1) ?? (isDark ? Colors.white.withOpacity(0.05) : Colors.black.withOpacity(0.03)),
+          color: color?.withValues(alpha: 0.1) ??
+              (isDark
+                  ? Colors.white.withOpacity(0.05)
+                  : Colors.black.withOpacity(0.03)),
           shape: BoxShape.circle,
         ),
         child: isLoading
-            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-            : Icon(icon, color: color ?? (isDark ? Colors.white70 : Colors.black54), size: 22),
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2))
+            : Icon(icon,
+                color: color ?? (isDark ? Colors.white70 : Colors.black54),
+                size: 22),
       ),
     );
   }
@@ -866,7 +899,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.local_offer_rounded, color: Colors.green),
+              leading:
+                  const Icon(Icons.local_offer_rounded, color: Colors.green),
               title: Text('Make an Offer', style: GoogleFonts.outfit()),
               onTap: () {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -878,7 +912,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.location_on_rounded, color: Colors.blue),
+              leading:
+                  const Icon(Icons.location_on_rounded, color: Colors.blue),
               title: Text('Suggest Meetup Point', style: GoogleFonts.outfit()),
               onTap: () {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -891,9 +926,11 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
             ),
             if (_meetupState == 'idle')
               ListTile(
-                leading: const Icon(Icons.radar_rounded, color: Color(0xFF00E676)),
+                leading:
+                    const Icon(Icons.radar_rounded, color: Color(0xFF00E676)),
                 title: Text('Live Meetup Radar', style: GoogleFonts.outfit()),
-                subtitle: Text('Share live location with partner', style: GoogleFonts.outfit(fontSize: 11)),
+                subtitle: Text('Share live location with partner',
+                    style: GoogleFonts.outfit(fontSize: 11)),
                 onTap: () {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) {
@@ -917,7 +954,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: isDark ? const Color(0xFF1E263D) : Colors.white,
-        title: Text('Make an Offer', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+        title: Text('Make an Offer',
+            style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
         content: TextField(
           controller: controller,
           keyboardType: TextInputType.number,
@@ -925,7 +963,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
             hintText: 'Enter amount (₱)',
             hintStyle: GoogleFonts.outfit(color: Colors.grey),
           ),
-          style: GoogleFonts.outfit(color: isDark ? Colors.white : Colors.black87),
+          style:
+              GoogleFonts.outfit(color: isDark ? Colors.white : Colors.black87),
         ),
         actions: [
           TextButton(
@@ -933,7 +972,7 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted) Navigator.pop(context);
               });
-            }, 
+            },
             child: const Text('Cancel'),
           ),
           ElevatedButton(
@@ -954,7 +993,7 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
 
   Future<void> _showLocationDialog() async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+
     // Fetch Safe Zones first
     List<Map<String, dynamic>> safeZones = [];
     try {
@@ -978,10 +1017,11 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Suggest Meetup Point', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+            Text('Suggest Meetup Point',
+                style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
-            Text('Select a verified safe spot or enter custom', 
-              style: GoogleFonts.outfit(fontSize: 12, color: Colors.grey)),
+            Text('Select a verified safe spot or enter custom',
+                style: GoogleFonts.outfit(fontSize: 12, color: Colors.grey)),
           ],
         ),
         content: SizedBox(
@@ -992,26 +1032,32 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
               if (safeZones.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 ...safeZones.map((sz) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.shield_rounded, color: Color(0xFF00E676), size: 20),
-                  title: Text(sz['name'], style: GoogleFonts.outfit(fontSize: 14)),
-                  subtitle: Text(sz['type'], style: GoogleFonts.outfit(fontSize: 11)),
-                  onTap: () {
-                    _sendSpecialMessage('[LOCATION]:${sz['name']}', zoneId: sz['id']);
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) Navigator.pop(context);
-                    });
-                  },
-                )),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.shield_rounded,
+                          color: Color(0xFF00E676), size: 20),
+                      title: Text(sz['name'],
+                          style: GoogleFonts.outfit(fontSize: 14)),
+                      subtitle: Text(sz['type'],
+                          style: GoogleFonts.outfit(fontSize: 11)),
+                      onTap: () {
+                        _sendSpecialMessage('[LOCATION]:${sz['name']}',
+                            zoneId: sz['id']);
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) Navigator.pop(context);
+                        });
+                      },
+                    )),
                 const Divider(),
               ],
               TextField(
                 decoration: InputDecoration(
                   hintText: 'Enter custom location',
                   hintStyle: GoogleFonts.outfit(color: Colors.grey),
-                  prefixIcon: const Icon(Icons.edit_location_alt_rounded, size: 20),
+                  prefixIcon:
+                      const Icon(Icons.edit_location_alt_rounded, size: 20),
                 ),
-                style: GoogleFonts.outfit(color: isDark ? Colors.white : Colors.black87),
+                style: GoogleFonts.outfit(
+                    color: isDark ? Colors.white : Colors.black87),
                 onSubmitted: (val) {
                   if (val.isNotEmpty) {
                     _sendSpecialMessage('[LOCATION]:$val');
@@ -1030,7 +1076,7 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted) Navigator.pop(context);
               });
-            }, 
+            },
             child: const Text('Cancel'),
           ),
         ],
@@ -1063,10 +1109,12 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
 
     // Handle Special Message Types
     if (content.startsWith('[OFFER]:')) {
-      return _buildOfferBubble(content.replaceFirst('[OFFER]:', ''), isMe, isDark);
+      return _buildOfferBubble(
+          content.replaceFirst('[OFFER]:', ''), isMe, isDark);
     }
     if (content.startsWith('[LOCATION]:')) {
-      return _buildLocationBubble(content.replaceFirst('[LOCATION]:', ''), isMe, isDark);
+      return _buildLocationBubble(
+          content.replaceFirst('[LOCATION]:', ''), isMe, isDark);
     }
     if (content.startsWith('[MEETUP_REQUEST]:')) {
       return _buildMeetupRequestBubble(isMe, isDark);
@@ -1077,7 +1125,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
     if (content.startsWith('[MEETUP_DECLINED]:')) {
       return _buildMeetupDeclinedBubble(isDark);
     }
-    if (content.contains('🤝 Secure Handshake Completed!') || content.contains('Nagkasundo na ang dalawang panig')) {
+    if (content.contains('🤝 Secure Handshake Completed!') ||
+        content.contains('Nagkasundo na ang dalawang panig')) {
       return _buildSystemStatusBubble(content, isDark);
     }
 
@@ -1186,8 +1235,12 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0D1117) : Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF00E676).withOpacity(0.4), width: 1.5),
-        boxShadow: [BoxShadow(color: const Color(0xFF00E676).withOpacity(0.08), blurRadius: 12)],
+        border: Border.all(
+            color: const Color(0xFF00E676).withOpacity(0.4), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+              color: const Color(0xFF00E676).withOpacity(0.08), blurRadius: 12)
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1200,7 +1253,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                   color: const Color(0xFF00E676).withOpacity(0.1),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.radar_rounded, color: Color(0xFF00E676), size: 20),
+                child: const Icon(Icons.radar_rounded,
+                    color: Color(0xFF00E676), size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1217,7 +1271,9 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                       ),
                     ),
                     Text(
-                      isMe ? 'Waiting for partner to accept...' : '${widget.sellerName} wants to meet up!',
+                      isMe
+                          ? 'Waiting for partner to accept...'
+                          : '${widget.sellerName} wants to meet up!',
                       style: GoogleFonts.outfit(
                         fontSize: 13,
                         color: isDark ? Colors.white70 : Colors.black87,
@@ -1248,7 +1304,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.red,
                       side: BorderSide(color: Colors.red.withOpacity(0.4)),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
                     ),
                   ),
                 ),
@@ -1261,7 +1318,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF00E676),
                       foregroundColor: Colors.black,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
                     ),
                   ),
                 ),
@@ -1282,12 +1340,14 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                   const SizedBox(
                     width: 14,
                     height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.orange),
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.orange),
                   ),
                   const SizedBox(width: 8),
                   Text(
                     'Waiting for ${widget.sellerName.split(' ').first} to accept...',
-                    style: GoogleFonts.outfit(fontSize: 11, color: Colors.orange),
+                    style:
+                        GoogleFonts.outfit(fontSize: 11, color: Colors.orange),
                   ),
                 ],
               ),
@@ -1360,7 +1420,9 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
         color: isDark ? AppTheme.glassSurface : Colors.white,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.green.withOpacity(0.3)),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10)],
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10)
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1369,13 +1431,16 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
             children: [
               const Icon(Icons.local_offer_rounded, color: Colors.green),
               const SizedBox(width: 8),
-              Text('NEW OFFER', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, color: Colors.green)),
+              Text('NEW OFFER',
+                  style: GoogleFonts.outfit(
+                      fontWeight: FontWeight.bold, color: Colors.green)),
             ],
           ),
           const SizedBox(height: 12),
           Text(
             "Nag-send ng bagong offer si ${isMe ? 'iyo' : widget.sellerName} sa halagang ₱$amount. Maaari mong i-click ang 'Accept' kung sang-ayon ka sa presyong ito, o 'Decline' kung nais mong manatili sa orihinal na presyo o mag-counter offer.",
-            style: GoogleFonts.outfit(fontSize: 13, color: isDark ? Colors.white70 : Colors.black87),
+            style: GoogleFonts.outfit(
+                fontSize: 13, color: isDark ? Colors.white70 : Colors.black87),
           ),
           if (!isMe) ...[
             const SizedBox(height: 16),
@@ -1384,7 +1449,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () {}, // Handle Decline
-                    style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                    style:
+                        OutlinedButton.styleFrom(foregroundColor: Colors.red),
                     child: const Text('Decline'),
                   ),
                 ),
@@ -1392,7 +1458,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                 Expanded(
                   child: ElevatedButton(
                     onPressed: () => _acceptOffer(amount),
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                    style:
+                        ElevatedButton.styleFrom(backgroundColor: Colors.green),
                     child: const Text('Accept'),
                   ),
                 ),
@@ -1436,17 +1503,24 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                   color: AppTheme.primary.withOpacity(0.1),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.location_on_rounded, color: AppTheme.primary, size: 20),
+                child: const Icon(Icons.location_on_rounded,
+                    color: AppTheme.primary, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('MEETUP POINT', 
-                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold, color: AppTheme.primary, fontSize: 12)),
-                    Text(locationName, 
-                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? Colors.white : Colors.black87)),
+                    Text('MEETUP POINT',
+                        style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.primary,
+                            fontSize: 12)),
+                    Text(locationName,
+                        style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: isDark ? Colors.white : Colors.black87)),
                   ],
                 ),
               ),
@@ -1457,24 +1531,36 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFF1F3F6),
+              color: isDark
+                  ? Colors.white.withOpacity(0.05)
+                  : const Color(0xFFF1F3F6),
               borderRadius: BorderRadius.circular(16),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildProximityStat(Icons.directions_walk_rounded, distance, 'Distance'),
-                Container(width: 1, height: 30, color: isDark ? Colors.white12 : Colors.black12),
-                _buildProximityStat(Icons.access_time_rounded, eta, 'Est. Time'),
-                Container(width: 1, height: 30, color: isDark ? Colors.white12 : Colors.black12),
-                _buildProximityStat(Icons.verified_user_rounded, 'Verified', 'Safe Spot'),
+                _buildProximityStat(
+                    Icons.directions_walk_rounded, distance, 'Distance'),
+                Container(
+                    width: 1,
+                    height: 30,
+                    color: isDark ? Colors.white12 : Colors.black12),
+                _buildProximityStat(
+                    Icons.access_time_rounded, eta, 'Est. Time'),
+                Container(
+                    width: 1,
+                    height: 30,
+                    color: isDark ? Colors.white12 : Colors.black12),
+                _buildProximityStat(
+                    Icons.verified_user_rounded, 'Verified', 'Safe Spot'),
               ],
             ),
           ),
           const SizedBox(height: 16),
           Text(
             "Ang iminumungkahing tagpuan ay sa $locationName. Ang lokasyong ito ay pasok sa inyong radar radius para sa mas ligtas na transaksyon.",
-            style: GoogleFonts.outfit(fontSize: 12, color: isDark ? Colors.white70 : Colors.black54),
+            style: GoogleFonts.outfit(
+                fontSize: 12, color: isDark ? Colors.white70 : Colors.black54),
           ),
           const SizedBox(height: 16),
           Row(
@@ -1485,7 +1571,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                   icon: const Icon(Icons.directions_rounded, size: 18),
                   label: const Text('Directions'),
                   style: OutlinedButton.styleFrom(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
               ),
@@ -1498,7 +1585,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                   icon: const Icon(Icons.map_rounded, size: 18),
                   label: const Text('View Radar'),
                   style: ElevatedButton.styleFrom(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
               ),
@@ -1514,8 +1602,11 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
       children: [
         Icon(icon, size: 18, color: AppTheme.primary),
         const SizedBox(height: 4),
-        Text(value, style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13)),
-        Text(label, style: GoogleFonts.outfit(fontSize: 10, color: Colors.grey)),
+        Text(value,
+            style:
+                GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13)),
+        Text(label,
+            style: GoogleFonts.outfit(fontSize: 10, color: Colors.grey)),
       ],
     );
   }
@@ -1524,7 +1615,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
     // If it's the specific handshake message, we wrap it in the required Tagalog text
     String displayText = text;
     if (text.contains('🤝 Secure Handshake Completed!')) {
-      displayText = "Nagkasundo na ang dalawang panig para sa transaksyong ito. Maaari na kayong tumuloy sa inyong meetup point sa itinakdang oras. Pagkatapos ng palitan, huwag kalimutang i-rate ang bawat isa para sa inyong user reputation.";
+      displayText =
+          "Nagkasundo na ang dalawang panig para sa transaksyong ito. Maaari na kayong tumuloy sa inyong meetup point sa itinakdang oras. Pagkatapos ng palitan, huwag kalimutang i-rate ang bawat isa para sa inyong user reputation.";
     }
 
     return Center(
@@ -1538,7 +1630,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
         ),
         child: Column(
           children: [
-            const Icon(Icons.check_circle_rounded, color: Colors.green, size: 32),
+            const Icon(Icons.check_circle_rounded,
+                color: Colors.green, size: 32),
             const SizedBox(height: 12),
             Text(
               displayText,
@@ -1557,7 +1650,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
 
   Future<void> _acceptOffer(String amount) async {
     await _sendSpecialMessage("🤝 Offer Accepted! ₱$amount");
-    await _sendSpecialMessage("Nagkasundo na ang dalawang panig para sa transaksyong ito. Maaari na kayong tumuloy sa inyong meetup point sa itinakdang oras. Pagkatapos ng palitan, huwag kalimutang i-rate ang bawat isa para sa inyong user reputation.");
+    await _sendSpecialMessage(
+        "Nagkasundo na ang dalawang panig para sa transaksyong ito. Maaari na kayong tumuloy sa inyong meetup point sa itinakdang oras. Pagkatapos ng palitan, huwag kalimutang i-rate ang bawat isa para sa inyong user reputation.");
   }
 
   Widget _buildTypingIndicator(bool isDark) {
@@ -1628,6 +1722,10 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
   void _showHandshakeDialog() {
     final currentUserId = supabase.auth.currentUser?.id;
     final isSeller = currentUserId == widget.sellerId;
+    final supportsLiveScanner = kIsWeb ||
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS;
 
     showDialog(
       context: context,
@@ -1637,14 +1735,19 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
             : Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
-          isSeller ? 'Generate Handshake QR' : 'Scan Handshake QR',
+          isSeller
+              ? 'Generate Handshake QR'
+              : supportsLiveScanner
+                  ? 'Scan Handshake QR'
+                  : 'Upload Handshake QR',
           style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (isSeller) ...[
-              const Text('Show this QR code to the buyer to complete the transaction.'),
+              const Text(
+                  'Show this QR code to the buyer to complete the transaction.'),
               const SizedBox(height: 20),
               SizedBox(
                 width: 200,
@@ -1664,34 +1767,69 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                 ),
               ),
             ] else ...[
-              const Text('Scan the seller\'s QR code to confirm you have received the item.'),
+              Text(
+                supportsLiveScanner
+                    ? 'Scan the seller\'s QR code to confirm you have received the item.'
+                    : 'Choose a clear image of the seller\'s QR code to confirm you received the item.',
+              ),
               const SizedBox(height: 20),
-                            SizedBox(
+              SizedBox(
                 width: 250,
                 height: 250,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(15),
-                  child: Container(
-                    color: Colors.black12,
-                    child: const Center(child: Text('Scanner not available on Windows')),
-                  ),
-                  /*
-                  child: MobileScanner(
-                    onDetect: (capture) {
-                      final List<Barcode> barcodes = capture.barcodes;
-                      for (final barcode in barcodes) {
-                        if (barcode.rawValue != null &&
-                            barcode.rawValue!.startsWith('handshake:')) {
-                           final parts = barcode.rawValue!.split(':');
-                           if (parts.length >= 3 && parts[1] == widget.postId) {
-                             Navigator.pop(context);
-                             _completeHandshake();
-                           }
-                        }
-                      }
-                    },
-                  ),
-                  */
+                  child: supportsLiveScanner
+                      ? MobileScanner(
+                          onDetect: (capture) {
+                            for (final barcode in capture.barcodes) {
+                              if (barcode.rawValue?.startsWith('handshake:') ==
+                                  true) {
+                                _handleHandshakeCode(
+                                  barcode.rawValue,
+                                  context,
+                                );
+                                break;
+                              }
+                            }
+                          },
+                          errorBuilder: (context, error) => Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                'Camera unavailable. Allow camera access and try again.',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.outfit(color: Colors.white),
+                              ),
+                            ),
+                          ),
+                        )
+                      : Container(
+                          color: Colors.black12,
+                          child: Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(
+                                  Icons.qr_code_2_rounded,
+                                  size: 64,
+                                  color: Color(0xFF0091D5),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Live camera scanning is not supported on this desktop platform.',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.outfit(),
+                                ),
+                                const SizedBox(height: 12),
+                                OutlinedButton.icon(
+                                  onPressed: () => _scanHandshakeImage(context),
+                                  icon: const Icon(Icons.upload_file_rounded),
+                                  label: const Text('Choose QR image'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                 ),
               ),
             ],
@@ -1711,6 +1849,61 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
     );
   }
 
+  Future<void> _scanHandshakeImage(BuildContext dialogContext) async {
+    try {
+      final imageFile = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+      );
+      if (imageFile == null) return;
+
+      final qrValue = decodeQrImage(await imageFile.readAsBytes());
+
+      if (!dialogContext.mounted) return;
+      await _handleHandshakeCode(qrValue, dialogContext);
+    } on FormatException catch (error) {
+      _showHandshakeScanError(error.message);
+    } catch (error) {
+      _showHandshakeScanError(
+        'Could not read that QR image. Choose a clear, uncropped image and try again.',
+      );
+      debugPrint('Handshake QR image scan failed: $error');
+    }
+  }
+
+  Future<void> _handleHandshakeCode(
+    String? value,
+    BuildContext dialogContext,
+  ) async {
+    if (_isProcessingHandshake) return;
+
+    final parts = value?.split(':');
+    if (parts == null ||
+        parts.length != 3 ||
+        parts[0] != 'handshake' ||
+        parts[1] != widget.postId ||
+        parts[2] != widget.sellerId) {
+      _showHandshakeScanError(
+        'This QR code is not for this transaction. Scan the seller\'s QR code.',
+      );
+      return;
+    }
+
+    _isProcessingHandshake = true;
+    if (dialogContext.mounted) {
+      Navigator.of(dialogContext).pop();
+    }
+    await _completeHandshake();
+  }
+
+  void _showHandshakeScanError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
   Future<void> _completeHandshake() async {
     try {
       // 1. Mark post as completed
@@ -1725,13 +1918,14 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
             .select('karma_points')
             .eq('id', widget.sellerId)
             .single();
-        
+
         final currentKarma = sellerResponse['karma_points'] ?? 0;
         await supabase.from('users').update({
           'karma_points': currentKarma + 10,
         }).eq('id', widget.sellerId);
       } catch (karmaError) {
-        debugPrint('Geo Points update skipped (column may not exist yet): $karmaError');
+        debugPrint(
+            'Geo Points update skipped (column may not exist yet): $karmaError');
       }
 
       // 3. Mark both users as Face-to-Face verified (in-person handshake done)
@@ -1756,7 +1950,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
             backgroundColor: Colors.green,
           ),
         );
-        _sendMessageSystem('🤝 Secure Handshake Completed! Transaction marked as finished.');
+        _sendMessageSystem(
+            '🤝 Secure Handshake Completed! Transaction marked as finished.');
         _showLocationRatingDialog();
       }
     } catch (e) {
@@ -1779,8 +1974,10 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
           backgroundColor: isDark ? const Color(0xFF1E263D) : Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          title: Text('Rate Meetup Location', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: Text('Rate Meetup Location',
+              style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1788,14 +1985,18 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
               const SizedBox(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(5, (index) => IconButton(
-                  icon: Icon(
-                    index < rating ? Icons.star_rounded : Icons.star_outline_rounded,
-                    color: Colors.amber,
-                    size: 32,
-                  ),
-                  onPressed: () => setState(() => rating = index + 1),
-                )),
+                children: List.generate(
+                    5,
+                    (index) => IconButton(
+                          icon: Icon(
+                            index < rating
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            color: Colors.amber,
+                            size: 32,
+                          ),
+                          onPressed: () => setState(() => rating = index + 1),
+                        )),
               ),
               const SizedBox(height: 16),
               TextField(
@@ -1819,7 +2020,9 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
                     if (mounted) {
                       Navigator.pop(context);
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Thank you! Your feedback helps the community stay safe.')),
+                        const SnackBar(
+                            content: Text(
+                                'Thank you! Your feedback helps the community stay safe.')),
                       );
                     }
                   });
@@ -1842,7 +2045,8 @@ class _SellerChatScreenState extends ConsumerState<SellerChatScreen> {
         'sender_id': currentUserId,
         'receiver_id': widget.sellerId,
         'content': text,
-        'is_system': true, // We'll assume this column exists or just send as regular message
+        'is_system':
+            true, // We'll assume this column exists or just send as regular message
       });
     } catch (_) {}
   }
