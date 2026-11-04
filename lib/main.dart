@@ -207,7 +207,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
         ? null 
         : Container(
             margin: EdgeInsets.fromLTRB(20.w, 0, 20.w, 24.h),
-                  height: 84.h,
+                  height: 84.h.clamp(64.0, 90.0),
             decoration: BoxDecoration(
               color: Theme.of(context).brightness == Brightness.dark
                   ? Colors.white.withOpacity(0.08)

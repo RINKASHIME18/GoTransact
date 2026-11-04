@@ -1,5 +1,8 @@
 // lib/screens/register_screen.dart
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:geotransact_habit_tracker/theme/app_theme.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/auth_service.dart';
@@ -13,7 +16,8 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
-  final _nameController = TextEditingController();
+  final _firstNameController = TextEditingController();
+  final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
@@ -21,16 +25,70 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _isPasswordVisible = false;
   bool _isConfirmVisible = false;
   bool _isLoading = false;
+  bool _isGoogleLoading = false;
+  StreamSubscription<AuthState>? _authSubscription;
 
   final AuthService _auth = AuthService();
 
   @override
+  void initState() {
+    super.initState();
+    _authSubscription =
+        Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      final session = data.session;
+      if (session != null && mounted) {
+        Navigator.pushNamedAndRemoveUntil(context, '/main', (route) => false);
+      }
+    });
+  }
+
+  @override
   void dispose() {
-    _nameController.dispose();
+    _authSubscription?.cancel();
+    _firstNameController.dispose();
+    _lastNameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _confirmController.dispose();
     super.dispose();
+  }
+
+  Future<void> _signInWithGoogle() async {
+    setState(() => _isGoogleLoading = true);
+    try {
+      final launched = await Supabase.instance.client.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo: kIsWeb ? null : 'geotransact://login-callback',
+      );
+      if (!launched && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open Google sign-up. Please try again.'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } on AuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not start Google sign-up: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGoogleLoading = false);
+    }
   }
 
   Future<void> _register() async {
@@ -41,7 +99,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
     setState(() => _isLoading = true);
     final err = await _auth.signUpAndSendOtp(
-      fullName: _nameController.text.trim(),
+      firstName: _firstNameController.text.trim(),
+      lastName: _lastNameController.text.trim(),
       email: _emailController.text.trim(),
       password: _passwordController.text.trim(),
     );
@@ -145,10 +204,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             ),
                             child: Column(
                               children: [
-                                _buildInput(
-                                    controller: _nameController,
-                                    hint: 'Full Name',
-                                    icon: Icons.person_rounded),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _buildInput(
+                                        controller: _firstNameController,
+                                        hint: 'First Name',
+                                        icon: Icons.person_rounded,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: _buildInput(
+                                        controller: _lastNameController,
+                                        hint: 'Last Name',
+                                        icon: Icons.person_outline_rounded,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                                 const SizedBox(height: 15),
                                 _buildInput(
                                     controller: _emailController,
@@ -181,7 +255,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   width: double.infinity,
                                   child: ElevatedButton(
                                     onPressed:
-                                        _isLoading ? null : _register,
+                                        (_isLoading || _isGoogleLoading) ? null : _register,
                                     child: _isLoading
                                         ? const SizedBox(
                                             height: 20,
@@ -191,6 +265,89 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                                 strokeWidth: 2),
                                           )
                                         : const Text('Register'),
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Divider(
+                                        color: isDark
+                                            ? Colors.white24
+                                            : Colors.black12,
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14),
+                                      child: Text(
+                                        'OR',
+                                        style: TextStyle(
+                                          color: isDark
+                                              ? Colors.white38
+                                              : Colors.black38,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Divider(
+                                        color: isDark
+                                            ? Colors.white24
+                                            : Colors.black12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 16),
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: 48,
+                                  child: OutlinedButton(
+                                    onPressed: (_isLoading || _isGoogleLoading)
+                                        ? null
+                                        : _signInWithGoogle,
+                                    style: OutlinedButton.styleFrom(
+                                      backgroundColor: isDark
+                                          ? Colors.white.withOpacity(0.06)
+                                          : Colors.white,
+                                      side: BorderSide(
+                                        color: isDark
+                                            ? Colors.white24
+                                            : Colors.black12,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(16),
+                                      ),
+                                    ),
+                                    child: _isGoogleLoading
+                                        ? const SizedBox(
+                                            height: 20,
+                                            width: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              _buildGoogleIcon(),
+                                              const SizedBox(width: 12),
+                                              Text(
+                                                'Sign up with Google',
+                                                style: TextStyle(
+                                                  color: isDark
+                                                      ? Colors.white
+                                                      : Colors.black87,
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                   ),
                                 ),
                               ],
@@ -237,6 +394,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildGoogleIcon() {
+    return Image.network(
+      'https://www.gstatic.com/images/branding/product/2x/googleg_48dp.png',
+      height: 22,
+      width: 22,
+      errorBuilder: (context, error, stackTrace) => const Icon(
+        Icons.g_mobiledata,
+        size: 26,
+        color: Colors.redAccent,
       ),
     );
   }

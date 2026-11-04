@@ -267,8 +267,7 @@ class _PostCardState extends State<PostCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // Image Section
-                        AspectRatio(
-                          aspectRatio: 1,
+                        Expanded(
                           child: Stack(
                             children: [
                               Positioned.fill(

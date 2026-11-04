@@ -1,5 +1,4 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:flutter/material.dart';
 
 class AuthService {
   final SupabaseClient _client = Supabase.instance.client;
@@ -7,19 +6,22 @@ class AuthService {
   /// Sign‑up a new user and immediately send a 6‑digit email OTP.
   /// Returns `null` on success, otherwise an error message string.
   Future<String?> signUpAndSendOtp({
-    required String fullName,
+    required String firstName,
+    required String lastName,
     required String email,
     required String password,
   }) async {
     try {
-      // 1️⃣ Create the user. 
-      // Supabase automatically sends the 6-digit signup OTP if "Confirm Email" is enabled.
+      final fullName = '$firstName $lastName'.trim();
       await _client.auth.signUp(
         email: email,
         password: password,
-        data: {'full_name': fullName},
+        data: {
+          'full_name': fullName,
+          'first_name': firstName,
+          'last_name': lastName,
+        },
       );
-
       return null; // success
     } on AuthException catch (e) {
       return e.message;
@@ -46,10 +48,13 @@ class AuthService {
     }
   }
 
-  /// Resend OTP to email without recreating user
+  /// Resend the signup confirmation OTP (6-digit code) to email.
   Future<String?> resendOtp({required String email}) async {
     try {
-      await _client.auth.signInWithOtp(email: email);
+      await _client.auth.resend(
+        type: OtpType.signup,
+        email: email,
+      );
       return null;
     } on AuthException catch (e) {
       return e.message;
@@ -58,4 +63,15 @@ class AuthService {
     }
   }
 
+  /// Send a password reset email. Returns null on success, error string otherwise.
+  Future<String?> sendPasswordReset({required String email}) async {
+    try {
+      await _client.auth.resetPasswordForEmail(email);
+      return null;
+    } on AuthException catch (e) {
+      return e.message;
+    } catch (e) {
+      return e.toString();
+    }
+  }
 }

@@ -8,7 +8,6 @@ import 'package:geotransact_habit_tracker/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geotransact_habit_tracker/providers/language_provider.dart';
 import 'package:geotransact_habit_tracker/screens/id_verification_screen.dart';
-import 'package:geotransact_habit_tracker/screens/phone_verification_screen.dart';
 import 'package:geotransact_habit_tracker/screens/f2f_verification_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -24,8 +23,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isIdVerified = false;
   bool _idStatusLoaded = false;
 
-  bool _isPhoneVerified = false;
-  String _phone = '';
   bool _isF2fVerified = false;
 
   @override
@@ -40,15 +37,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (user == null) return;
       final data = await supabase
           .from('users')
-          .select('is_id_verified, is_phone_verified, is_f2f_verified, phone')
+          .select('is_id_verified, is_f2f_verified')
           .eq('id', user.id)
           .maybeSingle();
       if (!mounted) return;
       setState(() {
         _isIdVerified = data?['is_id_verified'] == true;
-        _isPhoneVerified = data?['is_phone_verified'] == true;
         _isF2fVerified = data?['is_f2f_verified'] == true;
-        _phone = data?['phone'] ?? '';
         _idStatusLoaded = true;
       });
     } catch (_) {
@@ -64,13 +59,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _loadIdVerificationStatus();
   }
 
-  Future<void> _openPhoneVerification() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const PhoneVerificationScreen()),
-    );
-    _loadIdVerificationStatus();
-  }
 
   Future<void> _openF2fVerification() async {
     await Navigator.push(
@@ -135,17 +123,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   isDarkMode,
                   trailing: true,
                   onTap: _openIdVerification,
-                ),
-                _buildDivider(isDarkMode),
-                _buildListTile(
-                  'Mobile Number',
-                  _isPhoneVerified
-                      ? 'Linked — $_phone'
-                      : 'Not linked — add your phone',
-                  Icons.phone_android_rounded,
-                  isDarkMode,
-                  trailing: true,
-                  onTap: _openPhoneVerification,
                 ),
                 _buildDivider(isDarkMode),
                 _buildListTile(

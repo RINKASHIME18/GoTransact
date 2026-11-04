@@ -41,7 +41,8 @@ class _IdVerificationScreenState extends State<IdVerificationScreen> {
 
   // Form state
   String _selectedIdType = kPhilippineIdTypes.first;
-  final _nameController = TextEditingController();
+  final _firstNameController = TextEditingController();
+  final _lastNameController = TextEditingController();
   final _idNumberController = TextEditingController();
   File? _frontImage;
   File? _selfieImage;
@@ -55,7 +56,8 @@ class _IdVerificationScreenState extends State<IdVerificationScreen> {
 
   @override
   void dispose() {
-    _nameController.dispose();
+    _firstNameController.dispose();
+    _lastNameController.dispose();
     _idNumberController.dispose();
     super.dispose();
   }
@@ -98,7 +100,15 @@ class _IdVerificationScreenState extends State<IdVerificationScreen> {
           _rejectionReason = latest['rejection_reason'] ?? '';
           // Pre-fill the form from the previous attempt (if rejected).
           _selectedIdType = latest['id_type'] ?? kPhilippineIdTypes.first;
-          _nameController.text = latest['full_name_on_id'] ?? '';
+          // Pre-fill first/last from stored full_name_on_id (split on first space)
+          final storedName = (latest['full_name_on_id'] as String?) ?? '';
+          final spaceIdx = storedName.indexOf(' ');
+          if (spaceIdx > 0) {
+            _firstNameController.text = storedName.substring(0, spaceIdx).trim();
+            _lastNameController.text = storedName.substring(spaceIdx + 1).trim();
+          } else {
+            _firstNameController.text = storedName;
+          }
           _idNumberController.text = latest['id_number'] ?? '';
         }
       });
@@ -210,10 +220,14 @@ class _IdVerificationScreenState extends State<IdVerificationScreen> {
       final frontUrl = await _uploadImage(_frontImage!, 'front');
       final selfieUrl = _selfieImage != null ? await _uploadImage(_selfieImage!, 'selfie') : null;
 
+      final firstName = _firstNameController.text.trim();
+      final lastName = _lastNameController.text.trim();
+      final fullName = '$firstName $lastName'.trim();
+
       await supabase.from('verification_requests').insert({
         'user_id': user.id,
         'id_type': _selectedIdType,
-        'full_name_on_id': _nameController.text.trim(),
+        'full_name_on_id': fullName,
         'id_number': _idNumberController.text.trim(),
         'id_front_url': frontUrl,
         'selfie_url': selfieUrl,
@@ -233,7 +247,10 @@ class _IdVerificationScreenState extends State<IdVerificationScreen> {
       String friendly = 'Could not submit verification. Please try again.';
       if (msg.contains('bucket') || msg.contains('not found') || msg.contains('404')) {
         friendly =
-            'Storage bucket "id_verifications" is missing. Create it in Supabase (Storage → New bucket → id_verifications → Public), then retry.';
+            'Storage bucket "id_verifications" not found. Go to Supabase → Storage → New bucket → name it "id_verifications" → enable Public, then retry.';
+      } else if (msg.contains('policy') || msg.contains('permission') || msg.contains('unauthorized') || msg.contains('403')) {
+        friendly =
+            'Upload permission denied. In Supabase → Storage → id_verifications → Policies, add an INSERT policy allowing authenticated users.';
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -511,11 +528,26 @@ class _IdVerificationScreenState extends State<IdVerificationScreen> {
             },
           ),
           const SizedBox(height: 16),
-          _buildTextField(
-            controller: _nameController,
-            label: 'Full name on the ID',
-            hint: 'e.g. Juan Dela Cruz',
-            isDark: isDark,
+          Row(
+            children: [
+              Expanded(
+                child: _buildTextField(
+                  controller: _firstNameController,
+                  label: 'First name',
+                  hint: 'e.g. Juan',
+                  isDark: isDark,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _buildTextField(
+                  controller: _lastNameController,
+                  label: 'Last name',
+                  hint: 'e.g. Dela Cruz',
+                  isDark: isDark,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           _buildTextField(

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,8 +8,9 @@ import 'package:geotransact_habit_tracker/theme/app_theme.dart';
 import 'package:geotransact_habit_tracker/providers/user_posts_provider.dart';
 import 'package:geotransact_habit_tracker/providers/wishlist_provider.dart';
 import 'package:geotransact_habit_tracker/screens/id_verification_screen.dart';
-import 'package:geotransact_habit_tracker/screens/phone_verification_screen.dart';
 import 'package:geotransact_habit_tracker/screens/f2f_verification_screen.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -28,7 +30,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   
   // New Trust & Verification State
   bool _isIdVerified = false;
-  bool _isPhoneVerified = false;
   bool _isF2fVerified = false;
   int _meetupAccuracy = 100;
   bool _vacationMode = false;
@@ -77,7 +78,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         
         // New State Mapping
         _isIdVerified = userData?['is_id_verified'] ?? false;
-        _isPhoneVerified = userData?['is_phone_verified'] ?? false;
         _isF2fVerified = userData?['is_f2f_verified'] ?? false;
         _meetupAccuracy = userData?['meetup_accuracy'] ?? 100;
         _vacationMode = userData?['vacation_mode'] ?? false;
@@ -108,13 +108,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     _loadStats();
   }
 
-  Future<void> _openPhoneVerification() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const PhoneVerificationScreen()),
-    );
-    _loadStats();
-  }
 
   Future<void> _openF2fVerification() async {
     await Navigator.push(
@@ -144,6 +137,305 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  void _showEditProfile() async {
+    final user = supabase.auth.currentUser;
+    if (user == null) return;
+
+    // Load current profile data
+    final profile = await supabase
+        .from('users')
+        .select('name, full_name, bio, city, avatar_url')
+        .eq('id', user.id)
+        .maybeSingle();
+
+    final nameCtrl = TextEditingController(
+      text: profile?['name'] ?? profile?['full_name'] ?? '',
+    );
+    final bioCtrl = TextEditingController(text: profile?['bio'] ?? '');
+    final cityCtrl = TextEditingController(text: profile?['city'] ?? '');
+    String? currentAvatarUrl = profile?['avatar_url'];
+    bool isSaving = false;
+    File? newAvatarFile;
+
+    if (!mounted) return;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+          ),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 36),
+            decoration: BoxDecoration(
+              color: isDark ? AppTheme.surface : Colors.white,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(30)),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.white12 : Colors.black12,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Edit Profile',
+                    style: GoogleFonts.outfit(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Avatar
+                  Center(
+                    child: GestureDetector(
+                      onTap: () async {
+                        final picker = ImagePicker();
+                        final picked = await picker.pickImage(
+                          source: ImageSource.gallery,
+                          maxWidth: 512,
+                          maxHeight: 512,
+                          imageQuality: 80,
+                        );
+                        if (picked != null) {
+                          setSheetState(() {
+                            newAvatarFile = File(picked.path);
+                          });
+                        }
+                      },
+                      child: Stack(
+                        children: [
+                          CircleAvatar(
+                            radius: 48,
+                            backgroundColor:
+                                AppTheme.primary.withOpacity(0.1),
+                            backgroundImage: newAvatarFile != null
+                                ? FileImage(newAvatarFile!)
+                                : (currentAvatarUrl != null
+                                    ? NetworkImage(currentAvatarUrl!)
+                                        as ImageProvider
+                                    : null),
+                            child: newAvatarFile == null &&
+                                    currentAvatarUrl == null
+                                ? Icon(Icons.person,
+                                    size: 40, color: AppTheme.primary)
+                                : null,
+                          ),
+                          Positioned(
+                            bottom: 0,
+                            right: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primary,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: isDark
+                                      ? AppTheme.surface
+                                      : Colors.white,
+                                  width: 2,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.camera_alt_rounded,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Display Name
+                  _editField(
+                    controller: nameCtrl,
+                    label: 'Display Name',
+                    icon: Icons.person_rounded,
+                    isDark: isDark,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Bio
+                  _editField(
+                    controller: bioCtrl,
+                    label: 'Bio',
+                    icon: Icons.info_outline_rounded,
+                    isDark: isDark,
+                    maxLines: 3,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // City
+                  _editField(
+                    controller: cityCtrl,
+                    label: 'City / Location',
+                    icon: Icons.location_on_outlined,
+                    isDark: isDark,
+                  ),
+                  const SizedBox(height: 28),
+
+                  // Save button
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton(
+                      onPressed: isSaving
+                          ? null
+                          : () async {
+                              setSheetState(() => isSaving = true);
+                              try {
+                                String? avatarUrl = currentAvatarUrl;
+
+                                // Upload new avatar if selected
+                                if (newAvatarFile != null) {
+                                  final ext =
+                                      p.extension(newAvatarFile!.path);
+                                  final fileName = 'avatar$ext';
+                                  final storagePath =
+                                      '${user.id}/$fileName';
+
+                                  await supabase.storage
+                                      .from('avatars')
+                                      .upload(
+                                        storagePath,
+                                        newAvatarFile!,
+                                        fileOptions: const FileOptions(
+                                          cacheControl: '3600',
+                                          upsert: true,
+                                        ),
+                                      );
+
+                                  avatarUrl = supabase.storage
+                                      .from('avatars')
+                                      .getPublicUrl(storagePath);
+                                }
+
+                                // Update database
+                                await supabase
+                                    .from('users')
+                                    .update({
+                                      'name': nameCtrl.text.trim(),
+                                      'full_name': nameCtrl.text.trim(),
+                                      'bio': bioCtrl.text.trim(),
+                                      'city': cityCtrl.text.trim(),
+                                      if (avatarUrl != null)
+                                        'avatar_url': avatarUrl,
+                                    })
+                                    .eq('id', user.id);
+
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (mounted) {
+                                  _loadStats();
+                                  ScaffoldMessenger.of(context)
+                                      .showSnackBar(
+                                    const SnackBar(
+                                      content:
+                                          Text('✅ Profile updated!'),
+                                      backgroundColor: Colors.green,
+                                      behavior:
+                                          SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                }
+                              } catch (e) {
+                                setSheetState(() => isSaving = false);
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context)
+                                      .showSnackBar(
+                                    SnackBar(
+                                      content: Text('Error: $e'),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        elevation: 4,
+                        shadowColor: AppTheme.primary.withOpacity(0.4),
+                      ),
+                      child: isSaving
+                          ? const SizedBox(
+                              height: 22,
+                              width: 22,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : Text(
+                              'Save Changes',
+                              style: GoogleFonts.outfit(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: Colors.white,
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _editField({
+    required TextEditingController controller,
+    required String label,
+    required IconData icon,
+    required bool isDark,
+    int maxLines = 1,
+  }) {
+    return TextField(
+      controller: controller,
+      maxLines: maxLines,
+      style: GoogleFonts.outfit(
+        color: isDark ? Colors.white : Colors.black87,
+      ),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: GoogleFonts.outfit(
+          color: isDark ? Colors.white38 : Colors.black38,
+        ),
+        prefixIcon: Icon(icon,
+            color: isDark ? Colors.white38 : Colors.black38),
+        filled: true,
+        fillColor: isDark
+            ? Colors.white.withOpacity(0.06)
+            : Colors.grey.shade100,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -152,13 +444,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final displayName = user?.userMetadata?['full_name'] ?? 'User';
     final email = user?.email ?? '';
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final bool isEmailVerified = user?.emailConfirmedAt != null;
 
     return Scaffold(
       backgroundColor: isDark ? AppTheme.background : AppTheme.backgroundLight,
       body: SingleChildScrollView(
         child: Column(
           children: [
-            _buildProfileHeader(displayName, email, photoUrl, isDark),
+            _buildProfileHeader(displayName, email, photoUrl, isDark, isEmailVerified),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
               child: Column(
@@ -188,7 +481,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  Widget _buildProfileHeader(String name, String email, String? photoUrl, bool isDark) {
+  Widget _buildProfileHeader(String name, String email, String? photoUrl, bool isDark, bool isEmailVerified) {
     final titleColor = isDark ? Colors.white : const Color(0xFF0F2A3A);
     final subColor = isDark ? Colors.white54 : const Color(0xFF4A6572);
     final accent = isDark ? AppTheme.primary : const Color(0xFF0091D5);
@@ -292,47 +585,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             style: GoogleFonts.outfit(fontSize: 13, color: subColor),
           ),
           const SizedBox(height: 18),
-          // Vacation mode pill
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            decoration: BoxDecoration(
-              color: _vacationMode
-                  ? Colors.orange.withOpacity(isDark ? 0.2 : 0.14)
-                  : (isDark ? Colors.white.withOpacity(0.06) : Colors.black.withOpacity(0.04)),
-              borderRadius: BorderRadius.circular(30),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.beach_access_rounded,
-                  size: 14,
-                  color: _vacationMode ? Colors.orange : subColor,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'Vacation Mode',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: _vacationMode ? Colors.orange : subColor,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Transform.scale(
-                  scale: 0.7,
-                  child: Switch(
-                    value: _vacationMode,
-                    onChanged: _toggleVacationMode,
-                    activeColor: Colors.orange,
-                    activeTrackColor: Colors.orange.withOpacity(0.4),
-                    inactiveThumbColor: isDark ? Colors.white54 : Colors.black38,
-                    inactiveTrackColor: isDark ? Colors.white12 : Colors.black12,
-                  ),
-                ),
-              ],
-            ),
-          ),
           const SizedBox(height: 20),
           // Verification badges — Wrap so they never overflow horizontally
           Wrap(
@@ -341,18 +593,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             runSpacing: 8,
             children: [
               _buildTierBadge(
+                Icons.email_rounded,
+                isEmailVerified ? 'Email Verified' : 'Email Unverified',
+                isEmailVerified,
+                isDark,
+              ),
+              _buildTierBadge(
                 Icons.assignment_ind_rounded,
                 _isIdVerified ? 'ID Verified' : 'ID Not Linked',
                 _isIdVerified,
                 isDark,
                 onTap: _openIdVerification,
-              ),
-              _buildTierBadge(
-                Icons.phone_android_rounded,
-                _isPhoneVerified ? 'Mobile Linked' : 'Phone Not Linked',
-                _isPhoneVerified,
-                isDark,
-                onTap: _openPhoneVerification,
               ),
               _buildTierBadge(
                 Icons.handshake_rounded,
@@ -524,6 +775,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           childAspectRatio: constraints.maxWidth > 600 ? 2.5 : 1.6,
           children: [
             _buildActionCard(
+              'Edit Profile',
+              Icons.edit_rounded,
+              const Color(0xFF00B4D8),
+              _showEditProfile,
+              isDark,
+            ),
+            _buildActionCard(
               'Wishlist Radar',
               Icons.radar_rounded,
               const Color(0xFFFF9800),
@@ -563,7 +821,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: isDark ? AppTheme.cardBackground : Colors.white,
           borderRadius: BorderRadius.circular(20),
@@ -572,24 +830,29 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: color.withOpacity(isDark ? 0.16 : 0.12),
-                shape: BoxShape.circle,
+            Flexible(
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(isDark ? 0.16 : 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: color, size: 22),
               ),
-              child: Icon(icon, color: color, size: 22),
             ),
-            const SizedBox(height: 10),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.outfit(
-                color: isDark ? Colors.white : Colors.black87,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+            const SizedBox(height: 6),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  color: isDark ? Colors.white : Colors.black87,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -850,20 +1113,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ],
                 ),
                 const SizedBox(height: 20),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: currentWishlist.map((keyword) {
-                    return Chip(
-                      label: Text(keyword),
-                      onDeleted: () {
-                        ref.read(wishlistProvider.notifier).removeKeyword(keyword);
-                      },
-                      deleteIconColor: Colors.redAccent,
-                      backgroundColor: const Color(0xFFFF9800).withOpacity(0.1),
-                      side: const BorderSide(color: Color(0xFFFF9800)),
-                    );
-                  }).toList(),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: currentWishlist.map((keyword) {
+                        return Chip(
+                          label: Text(keyword),
+                          onDeleted: () {
+                            ref.read(wishlistProvider.notifier).removeKeyword(keyword);
+                          },
+                          deleteIconColor: Colors.redAccent,
+                          backgroundColor: const Color(0xFFFF9800).withOpacity(0.1),
+                          side: const BorderSide(color: Color(0xFFFF9800)),
+                        );
+                      }).toList(),
+                    ),
+                  ),
                 ),
               ],
             ),
