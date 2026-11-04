@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "installCommand": "true",
+  "buildCommand": "node scripts/vercel-build.mjs",
+  "outputDirectory": "build/web",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

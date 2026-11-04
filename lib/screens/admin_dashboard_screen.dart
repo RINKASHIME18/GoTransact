@@ -35,6 +35,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   int _totalUsers = 0;
   int _pendingReports = 0;
   int _pendingModerationCount = 0;
+  int _pendingVerifications = 0;
   bool _isLoadingStats = true;
   // Safe setState to avoid MouseTracker assertion
   void _safeSetState(VoidCallback fn) {
@@ -49,6 +50,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   List<Map<String, dynamic>> _users = [];
   List<Map<String, dynamic>> _reports = [];
   List<Map<String, dynamic>> _securityLogs = [];
+  List<Map<String, dynamic>> _verificationRequests = [];
 
   // Security Stats
   int _logins24h = 0;
@@ -101,6 +103,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _loadUsers();
     _loadReports();
     _loadSecurityData();
+    _loadVerifications();
   }
 
   Future<void> _loadStats() async {
@@ -146,6 +149,101 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       final data = await supabase.from('users').select().order('created_at', ascending: true);
         if (mounted) _safeSetState(() => _users = List<Map<String, dynamic>>.from(data));
     } catch (_) {}
+  }
+
+  Future<void> _loadVerifications() async {
+    try {
+      final data = await supabase
+          .from('verification_requests')
+          .select()
+          .order('created_at', ascending: false);
+
+      final rows = List<Map<String, dynamic>>.from(data);
+      for (var r in rows) {
+        final uid = r['user_id'];
+        if (uid != null) {
+          try {
+            final u = await supabase.from('users').select('name, avatar_url').eq('id', uid).maybeSingle();
+            r['user_name'] = u?['name'] ?? 'Unknown user';
+            r['user_avatar'] = u?['avatar_url'];
+          } catch (_) {
+            r['user_name'] = 'Unknown user';
+          }
+        }
+      }
+
+      if (mounted) {
+        _safeSetState(() {
+          _verificationRequests = rows;
+          _pendingVerifications = rows.where((r) => r['status'] == 'pending').length;
+        });
+      }
+    } catch (e) {
+      debugPrint('❌ Load verifications error: $e');
+    }
+  }
+
+  Future<void> _reviewVerification(Map<String, dynamic> request, bool approve) async {
+    String? reason;
+    if (!approve) {
+      reason = await _promptRejectionReason();
+      if (reason == null) return; // cancelled
+      if (reason.isEmpty) reason = 'Not provided';
+    }
+
+    try {
+      await supabase.rpc('admin_review_verification', params: {
+        'p_request_id': request['id'],
+        'p_approve': approve,
+        'p_reason': reason,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(approve ? '✅ ID approved — verified badge granted.' : '❌ ID rejected.'),
+            backgroundColor: approve ? Colors.green : Colors.redAccent,
+          ),
+        );
+      }
+      await _loadVerifications();
+      await _loadUsers();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Review failed: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
+    }
+  }
+
+  Future<String?> _promptRejectionReason() async {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E263D),
+        title: const Text('Reject verification', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            hintText: 'Reason (e.g. blurry photo, name mismatch)',
+            hintStyle: TextStyle(color: Colors.white38),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('Reject', style: TextStyle(color: Colors.redAccent)),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _loadReports() async {
@@ -337,6 +435,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 'Analytics': return 'Analitika';
       case 'Reports': return 'Mga Ulat';
       case 'Security Logs': return 'Security Logs';
+      case 'Verifications': return 'Mga Veripikasyon';
       default: return en;
     }
   }
@@ -375,6 +474,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             const SizedBox(height: 10),
             _buildSidebarItem(Icons.dashboard_rounded, 'Overview'),
             _buildSidebarItem(Icons.people_alt_rounded, 'Users'),
+            _buildSidebarItem(Icons.badge_rounded, 'Verifications'),
             _buildSidebarItem(Icons.grid_view_rounded, 'Posts'),
             _buildSidebarItem(Icons.bar_chart_rounded, 'Analytics'),
             _buildSidebarItem(Icons.flag_rounded, 'Reports'),
@@ -497,6 +597,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 'Analytics': return AnalyticsSection(key: const ValueKey('Analytics'));
       case 'Reports': return AdminReportsScreen(key: const ValueKey('Reports'));
       case 'Security Logs': return _buildSecurityLogs(key: const ValueKey('SecurityLogs'));
+      case 'Verifications': return _buildVerificationReview(key: const ValueKey('Verifications'));
       default: return Center(key: const ValueKey('Default'), child: const Text('Coming Soon', style: TextStyle(color: Colors.white)));
     }
   }
@@ -520,6 +621,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 _buildStatCard('Active Listings', '$_activePosts', Icons.shopping_bag_rounded, Colors.green),
                 const SizedBox(height: 12),
                 _buildStatCard('Risk Alerts', '$_pendingReports', Icons.warning_rounded, Colors.redAccent),
+                const SizedBox(height: 12),
+                _buildStatCard('Pending Verifications', '$_pendingVerifications', Icons.badge_rounded, Colors.cyanAccent),
               ],
             ),
             desktop: Row(
@@ -531,6 +634,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 Expanded(child: _buildStatCard('Active Listings', '$_activePosts', Icons.shopping_bag_rounded, Colors.green)),
                 const SizedBox(width: 20),
                 Expanded(child: _buildStatCard('Risk Alerts', '$_pendingReports', Icons.warning_rounded, Colors.redAccent)),
+                const SizedBox(width: 20),
+                Expanded(child: _buildStatCard('Pending Verifications', '$_pendingVerifications', Icons.badge_rounded, Colors.cyanAccent)),
               ],
             ),
           ),
@@ -1003,7 +1108,7 @@ Widget _buildUserManagement({Key? key}) {
           ),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Karma', style: TextStyle(color: Colors.white38, fontSize: 10)),
+              const Text('Geo Points', style: TextStyle(color: Colors.white38, fontSize: 10)),
               Text('$karma', style: const TextStyle(color: Colors.cyan, fontWeight: FontWeight.bold)),
             ]),
           ),
@@ -1439,6 +1544,252 @@ Widget _buildUserManagement({Key? key}) {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(6), border: Border.all(color: color.withOpacity(0.2))),
       child: Text(label, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold)),
+    );
+  }
+
+  // ─────────────────────── SECTION: ID VERIFICATIONS ───────────────────────
+
+  Widget _buildVerificationReview({Key? key}) {
+    return Column(
+      key: key,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: Row(
+            children: [
+              Text('ID Verification Queue',
+                  style: GoogleFonts.outfit(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _pendingVerifications > 0
+                      ? Colors.amber.withOpacity(0.15)
+                      : Colors.green.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '$_pendingVerifications pending',
+                  style: GoogleFonts.outfit(
+                    color: _pendingVerifications > 0 ? Colors.amber : Colors.greenAccent,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _verificationRequests.isEmpty
+              ? const Center(
+                  child: Text(
+                    'No ID verification requests yet.',
+                    style: TextStyle(color: Colors.white38),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  itemCount: _verificationRequests.length,
+                  itemBuilder: (context, index) =>
+                      _buildVerificationCard(_verificationRequests[index]),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVerificationCard(Map<String, dynamic> request) {
+    final status = request['status'] ?? 'pending';
+    final isPending = status == 'pending';
+    final statusColor = status == 'approved'
+        ? Colors.greenAccent
+        : (status == 'rejected' ? Colors.redAccent : Colors.amber);
+    final createdAt = request['created_at'] != null
+        ? DateFormat('MMM d, yyyy • hh:mm a').format(DateTime.parse(request['created_at']).toLocal())
+        : '';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E263D),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withOpacity(0.05)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: AppTheme.primary.withOpacity(0.1),
+                backgroundImage: request['user_avatar'] != null
+                    ? NetworkImage(request['user_avatar'])
+                    : null,
+                child: request['user_avatar'] == null
+                    ? const Icon(Icons.person, color: Colors.white, size: 20)
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      request['user_name'] ?? 'Unknown user',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      createdAt,
+                      style: const TextStyle(color: Colors.white38, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusColor.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  status.toUpperCase(),
+                  style: TextStyle(
+                    color: statusColor,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _verificationDetail('ID Type', request['id_type'] ?? '—'),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _verificationDetail('Name on ID', request['full_name_on_id'] ?? '—'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _verificationDetail('ID Number', request['id_number'] ?? '—'),
+          if (status == 'rejected' && request['rejection_reason'] != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Reason: ${request['rejection_reason']}',
+              style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => _showIdImage(request),
+                icon: const Icon(Icons.image_rounded, size: 16),
+                label: const Text('View ID'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white70,
+                  side: const BorderSide(color: Colors.white24),
+                ),
+              ),
+              const Spacer(),
+              if (isPending) ...[
+                TextButton.icon(
+                  onPressed: () => _reviewVerification(request, false),
+                  icon: const Icon(Icons.close_rounded, size: 16, color: Colors.redAccent),
+                  label: const Text('Reject', style: TextStyle(color: Colors.redAccent)),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  onPressed: () => _reviewVerification(request, true),
+                  icon: const Icon(Icons.check_rounded, size: 16),
+                  label: const Text('Approve'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _verificationDetail(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(color: Colors.white38, fontSize: 10)),
+        const SizedBox(height: 2),
+        Text(value, style: const TextStyle(color: Colors.white, fontSize: 13)),
+      ],
+    );
+  }
+
+  void _showIdImage(Map<String, dynamic> request) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: const Color(0xFF1E263D),
+        insetPadding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'ID Document — ${request['id_type'] ?? 'Unknown'}',
+                style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+              const SizedBox(height: 12),
+              if (request['id_front_url'] != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.network(
+                    request['id_front_url'],
+                    errorBuilder: (_, __, ___) => const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('Could not load image', style: TextStyle(color: Colors.white38)),
+                    ),
+                  ),
+                ),
+              if (request['selfie_url'] != null) ...[
+                const SizedBox(height: 16),
+                Text('Selfie', style: GoogleFonts.outfit(color: Colors.white70, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.network(
+                    request['selfie_url'],
+                    errorBuilder: (_, __, ___) => const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('Could not load image', style: TextStyle(color: Colors.white38)),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close', style: TextStyle(color: Colors.white70)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

@@ -611,7 +611,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
   }
 
-  /// A Flutter-drawn satellite-style radar map for web preview (no API key needed)
+  /// Radar map uses a stable no-key tile source so the map renders without
+  /// provider watermarks or secret configuration.
   Widget _buildFlutterMap() {
     return FlutterMap(
       mapController: flutterMapController,
@@ -621,10 +622,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ),
       children: [
         TileLayer(
-          urlTemplate: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-          subdomains: const ['a', 'b', 'c', 'd'],
-          userAgentPackageName: 'com.example.geotransact',
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          userAgentPackageName: 'com.geotransact.app',
           retinaMode: RetinaMode.isHighDensity(context),
+          maxZoom: 19,
         ),
         CircleLayer(
           circles: [
@@ -1122,7 +1123,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ...?userResponse,
       'active_listings': activeCount,
       'completed_swaps': completedCount,
-      'karma_points': 0, // column not yet in DB — add via SQL migration
+      'karma_points': userResponse?['karma_points'] ?? 0, // shown as "Geo Points"
       'avatar_url': userResponse?['avatar_url'],
       'full_name': userResponse?['full_name'] ?? 'User',
     };
@@ -1204,7 +1205,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
                         children: [
                           _buildProfileStat('Completed', '${meta['completed_swaps'] ?? 0}', Icons.handshake_rounded),
                           _buildProfileStat('Listing', '${meta['active_listings'] ?? 0}', Icons.list_alt_rounded),
-                          _buildProfileStat('Karma', '${meta['karma_points'] ?? 0}', Icons.star_rounded),
+                          _buildProfileStat('Geo Points', '${meta['karma_points'] ?? 0}', Icons.star_rounded),
                         ],
                       ),
                     ),

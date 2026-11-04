@@ -5,6 +5,7 @@ import 'package:geotransact_habit_tracker/theme/app_theme.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:geotransact_habit_tracker/screens/seller_chat_screen.dart';
 import 'package:geotransact_habit_tracker/screens/item_detail_screen.dart';
+import 'package:geotransact_habit_tracker/widgets/verified_badge.dart';
 import 'package:intl/intl.dart';
 
 class PublicProfileScreen extends ConsumerStatefulWidget {
@@ -167,7 +168,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
       body: FutureBuilder<Map<String, dynamic>?>(
         future: supabase
             .from('users')
-            .select('name, full_name, avatar_url, bio')
+            .select('name, full_name, avatar_url, bio, is_id_verified')
             .eq('id', widget.userId)
             .maybeSingle(),
         builder: (context, snapshot) {
@@ -183,6 +184,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
           final name = userData['name'] ?? userData['full_name'] ?? 'User';
           final bio = userData['bio'] ?? 'Keyboard enthusiast | Looking for tech swaps in Makati.';
           final avatarUrl = userData['avatar_url'];
+          final isIdVerified = userData['is_id_verified'] == true;
 
           return Column(
             children: [
@@ -212,8 +214,10 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                             color: isDark ? Colors.white : Colors.black87,
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        const Icon(Icons.verified_rounded, color: Color(0xFF00E5FF), size: 22),
+                        if (isIdVerified) ...[
+                          const SizedBox(width: 6),
+                          const VerifiedBadge(size: 22, color: Color(0xFF00E5FF)),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 12),

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -6,6 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geotransact_habit_tracker/theme/app_theme.dart';
 import 'package:geotransact_habit_tracker/providers/user_posts_provider.dart';
 import 'package:geotransact_habit_tracker/providers/wishlist_provider.dart';
+import 'package:geotransact_habit_tracker/screens/id_verification_screen.dart';
+import 'package:geotransact_habit_tracker/screens/f2f_verification_screen.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -19,13 +24,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isLoading = false;
   int _totalListings = 0;
   int _completedListings = 0;
-  int _karmaPoints = 0;
+  int _geoPoints = 0;
   int _ecoScore = 0;
   String _userRole = 'user';
   
   // New Trust & Verification State
   bool _isIdVerified = false;
-  bool _isPhoneVerified = false;
   bool _isF2fVerified = false;
   int _meetupAccuracy = 100;
   bool _vacationMode = false;
@@ -58,7 +62,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       
       final userData = await supabase
           .from('users')
-          .select('eco_score, role, is_id_verified, is_phone_verified, is_f2f_verified, meetup_accuracy, vacation_mode, trade_preferences, meetup_landmarks, social_links, badges')
+          .select('eco_score, role, karma_points, phone, is_id_verified, is_phone_verified, is_f2f_verified, meetup_accuracy, vacation_mode, trade_preferences, meetup_landmarks, social_links, badges')
           .eq('id', user.id)
           .maybeSingle();
 
@@ -68,13 +72,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         _completedListings =
             posts.where((p) => p['status'] == 'completed' || p['is_completed'] == true).length;
         _userListings = posts;
-        _karmaPoints = userData?['karma_points'] ?? 0;
+        _geoPoints = userData?['karma_points'] ?? 0;
         _ecoScore = userData?['eco_score'] ?? 0;
         _userRole = userData?['role'] ?? 'user';
         
         // New State Mapping
         _isIdVerified = userData?['is_id_verified'] ?? false;
-        _isPhoneVerified = userData?['is_phone_verified'] ?? false;
         _isF2fVerified = userData?['is_f2f_verified'] ?? false;
         _meetupAccuracy = userData?['meetup_accuracy'] ?? 100;
         _vacationMode = userData?['vacation_mode'] ?? false;
@@ -97,6 +100,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  Future<void> _openIdVerification() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const IdVerificationScreen()),
+    );
+    _loadStats();
+  }
+
+
+  Future<void> _openF2fVerification() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const F2fVerificationScreen()),
+    );
+    _loadStats();
+  }
+
   Future<void> _toggleVacationMode(bool value) async {
     setState(() => _vacationMode = value);
     try {
@@ -117,6 +137,305 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  void _showEditProfile() async {
+    final user = supabase.auth.currentUser;
+    if (user == null) return;
+
+    // Load current profile data
+    final profile = await supabase
+        .from('users')
+        .select('name, full_name, bio, city, avatar_url')
+        .eq('id', user.id)
+        .maybeSingle();
+
+    final nameCtrl = TextEditingController(
+      text: profile?['name'] ?? profile?['full_name'] ?? '',
+    );
+    final bioCtrl = TextEditingController(text: profile?['bio'] ?? '');
+    final cityCtrl = TextEditingController(text: profile?['city'] ?? '');
+    String? currentAvatarUrl = profile?['avatar_url'];
+    bool isSaving = false;
+    File? newAvatarFile;
+
+    if (!mounted) return;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+          ),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 36),
+            decoration: BoxDecoration(
+              color: isDark ? AppTheme.surface : Colors.white,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(30)),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.white12 : Colors.black12,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Edit Profile',
+                    style: GoogleFonts.outfit(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Avatar
+                  Center(
+                    child: GestureDetector(
+                      onTap: () async {
+                        final picker = ImagePicker();
+                        final picked = await picker.pickImage(
+                          source: ImageSource.gallery,
+                          maxWidth: 512,
+                          maxHeight: 512,
+                          imageQuality: 80,
+                        );
+                        if (picked != null) {
+                          setSheetState(() {
+                            newAvatarFile = File(picked.path);
+                          });
+                        }
+                      },
+                      child: Stack(
+                        children: [
+                          CircleAvatar(
+                            radius: 48,
+                            backgroundColor:
+                                AppTheme.primary.withOpacity(0.1),
+                            backgroundImage: newAvatarFile != null
+                                ? FileImage(newAvatarFile!)
+                                : (currentAvatarUrl != null
+                                    ? NetworkImage(currentAvatarUrl!)
+                                        as ImageProvider
+                                    : null),
+                            child: newAvatarFile == null &&
+                                    currentAvatarUrl == null
+                                ? Icon(Icons.person,
+                                    size: 40, color: AppTheme.primary)
+                                : null,
+                          ),
+                          Positioned(
+                            bottom: 0,
+                            right: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primary,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: isDark
+                                      ? AppTheme.surface
+                                      : Colors.white,
+                                  width: 2,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.camera_alt_rounded,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Display Name
+                  _editField(
+                    controller: nameCtrl,
+                    label: 'Display Name',
+                    icon: Icons.person_rounded,
+                    isDark: isDark,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Bio
+                  _editField(
+                    controller: bioCtrl,
+                    label: 'Bio',
+                    icon: Icons.info_outline_rounded,
+                    isDark: isDark,
+                    maxLines: 3,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // City
+                  _editField(
+                    controller: cityCtrl,
+                    label: 'City / Location',
+                    icon: Icons.location_on_outlined,
+                    isDark: isDark,
+                  ),
+                  const SizedBox(height: 28),
+
+                  // Save button
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton(
+                      onPressed: isSaving
+                          ? null
+                          : () async {
+                              setSheetState(() => isSaving = true);
+                              try {
+                                String? avatarUrl = currentAvatarUrl;
+
+                                // Upload new avatar if selected
+                                if (newAvatarFile != null) {
+                                  final ext =
+                                      p.extension(newAvatarFile!.path);
+                                  final fileName = 'avatar$ext';
+                                  final storagePath =
+                                      '${user.id}/$fileName';
+
+                                  await supabase.storage
+                                      .from('avatars')
+                                      .upload(
+                                        storagePath,
+                                        newAvatarFile!,
+                                        fileOptions: const FileOptions(
+                                          cacheControl: '3600',
+                                          upsert: true,
+                                        ),
+                                      );
+
+                                  avatarUrl = supabase.storage
+                                      .from('avatars')
+                                      .getPublicUrl(storagePath);
+                                }
+
+                                // Update database
+                                await supabase
+                                    .from('users')
+                                    .update({
+                                      'name': nameCtrl.text.trim(),
+                                      'full_name': nameCtrl.text.trim(),
+                                      'bio': bioCtrl.text.trim(),
+                                      'city': cityCtrl.text.trim(),
+                                      if (avatarUrl != null)
+                                        'avatar_url': avatarUrl,
+                                    })
+                                    .eq('id', user.id);
+
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (mounted) {
+                                  _loadStats();
+                                  ScaffoldMessenger.of(context)
+                                      .showSnackBar(
+                                    const SnackBar(
+                                      content:
+                                          Text('✅ Profile updated!'),
+                                      backgroundColor: Colors.green,
+                                      behavior:
+                                          SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                }
+                              } catch (e) {
+                                setSheetState(() => isSaving = false);
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context)
+                                      .showSnackBar(
+                                    SnackBar(
+                                      content: Text('Error: $e'),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        elevation: 4,
+                        shadowColor: AppTheme.primary.withOpacity(0.4),
+                      ),
+                      child: isSaving
+                          ? const SizedBox(
+                              height: 22,
+                              width: 22,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : Text(
+                              'Save Changes',
+                              style: GoogleFonts.outfit(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: Colors.white,
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _editField({
+    required TextEditingController controller,
+    required String label,
+    required IconData icon,
+    required bool isDark,
+    int maxLines = 1,
+  }) {
+    return TextField(
+      controller: controller,
+      maxLines: maxLines,
+      style: GoogleFonts.outfit(
+        color: isDark ? Colors.white : Colors.black87,
+      ),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: GoogleFonts.outfit(
+          color: isDark ? Colors.white38 : Colors.black38,
+        ),
+        prefixIcon: Icon(icon,
+            color: isDark ? Colors.white38 : Colors.black38),
+        filled: true,
+        fillColor: isDark
+            ? Colors.white.withOpacity(0.06)
+            : Colors.grey.shade100,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -125,13 +444,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final displayName = user?.userMetadata?['full_name'] ?? 'User';
     final email = user?.email ?? '';
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final bool isEmailVerified = user?.emailConfirmedAt != null;
 
     return Scaffold(
       backgroundColor: isDark ? AppTheme.background : AppTheme.backgroundLight,
       body: SingleChildScrollView(
         child: Column(
           children: [
-            _buildProfileHeader(displayName, email, photoUrl, isDark),
+            _buildProfileHeader(displayName, email, photoUrl, isDark, isEmailVerified),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
               child: Column(
@@ -142,16 +462,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   Text(
                     'Account Actions',
                     style: GoogleFonts.outfit(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                       color: isDark ? Colors.white : Colors.black87,
                     ),
                   ),
                   const SizedBox(height: 12),
                   _buildActionGrid(isDark),
-                  const SizedBox(height: 24),
-
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 32),
                   _buildMyListingsSection(isDark),
                   const SizedBox(height: 100),
                 ],
@@ -163,102 +481,137 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  Widget _buildProfileHeader(String name, String email, String? photoUrl, bool isDark) {
+  Widget _buildProfileHeader(String name, String email, String? photoUrl, bool isDark, bool isEmailVerified) {
+    final titleColor = isDark ? Colors.white : const Color(0xFF0F2A3A);
+    final subColor = isDark ? Colors.white54 : const Color(0xFF4A6572);
+    final accent = isDark ? AppTheme.primary : const Color(0xFF0091D5);
+
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            isDark ? AppTheme.profileGradientStart : AppTheme.primary.withOpacity(0.8),
-            isDark ? AppTheme.profileGradientEnd : AppTheme.primary,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          colors: isDark
+              ? [const Color(0xFF12203A), const Color(0xFF0B0E11)]
+              : [const Color(0xFFE8F4FB), const Color(0xFFF8FAFE)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
         ),
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(40)),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
       ),
-      padding: const EdgeInsets.fromLTRB(24, 60, 24, 40),
+      padding: const EdgeInsets.fromLTRB(24, 56, 24, 28),
       child: Column(
         children: [
+          // Avatar with a soft accent ring
           Stack(
             children: [
               Container(
-                padding: const EdgeInsets.all(4),
+                padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white.withOpacity(0.2), width: 2),
+                  gradient: LinearGradient(
+                    colors: _isIdVerified
+                        ? [const Color(0xFF00B4D8), const Color(0xFF00E676)]
+                        : [accent.withOpacity(0.4), accent],
+                  ),
                 ),
                 child: CircleAvatar(
                   radius: 50,
-                  backgroundColor: Colors.white.withOpacity(0.1),
+                  backgroundColor: isDark ? const Color(0xFF1B2A45) : Colors.white,
                   backgroundImage: photoUrl != null ? NetworkImage(photoUrl) : null,
                   child: photoUrl == null
-                      ? Text(name.isNotEmpty ? name[0].toUpperCase() : 'U',
-                          style: GoogleFonts.outfit(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white))
+                      ? Text(
+                          name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                          style: GoogleFonts.outfit(
+                            fontSize: 32,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : accent,
+                          ),
+                        )
                       : null,
                 ),
               ),
               Positioned(
-                bottom: 5,
-                right: 5,
+                bottom: 2,
+                right: 2,
                 child: Container(
-                  width: 22,
-                  height: 22,
+                  width: 30,
+                  height: 30,
                   decoration: BoxDecoration(
-                    color: _vacationMode ? Colors.orange : const Color(0xFF00E676),
+                    color: isDark ? const Color(0xFF0B0E11) : Colors.white,
                     shape: BoxShape.circle,
-                    border: Border.all(color: isDark ? const Color(0xFF1E0B2E) : AppTheme.primary, width: 3),
                   ),
-                  child: _vacationMode 
-                    ? const Icon(Icons.beach_access_rounded, size: 12, color: Colors.white)
-                    : null,
+                  child: Icon(
+                    _vacationMode
+                        ? Icons.beach_access_rounded
+                        : (_isIdVerified ? Icons.verified_rounded : Icons.edit_rounded),
+                    size: 16,
+                    color: _vacationMode
+                        ? Colors.orange
+                        : (_isIdVerified ? const Color(0xFF00B4D8) : accent),
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
+          // Name + verified tick (Flexible prevents overflow)
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                name,
-                style: GoogleFonts.outfit(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: titleColor,
+                    letterSpacing: -0.3,
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              // Vacation Mode Toggle in Header
-              Transform.scale(
-                scale: 0.7,
-                child: Switch(
-                  value: _vacationMode,
-                  onChanged: _toggleVacationMode,
-                  activeColor: Colors.orange,
-                  activeTrackColor: Colors.orange.withOpacity(0.5),
-                  inactiveThumbColor: Colors.white70,
-                  inactiveTrackColor: Colors.white10,
-                ),
-              ),
+              if (_isIdVerified) ...[
+                const SizedBox(width: 6),
+                const Icon(Icons.verified_rounded, size: 20, color: Color(0xFF00B4D8)),
+              ],
             ],
           ),
+          const SizedBox(height: 4),
           Text(
             email,
-            style: GoogleFonts.outfit(
-              fontSize: 14,
-              color: Colors.white.withOpacity(0.7),
-            ),
+            style: GoogleFonts.outfit(fontSize: 13, color: subColor),
           ),
-          const SizedBox(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          const SizedBox(height: 18),
+          const SizedBox(height: 20),
+          // Verification badges — Wrap so they never overflow horizontally
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              _buildTierBadge(Icons.assignment_ind_rounded, _isIdVerified ? 'ID Verified' : 'ID Not Linked', _isIdVerified),
-              const SizedBox(width: 8),
-              _buildTierBadge(Icons.phone_android_rounded, _isPhoneVerified ? 'Mobile Linked' : 'Phone Not Linked', _isPhoneVerified),
-              const SizedBox(width: 8),
-              _buildTierBadge(Icons.handshake_rounded, _isF2fVerified ? 'Face-to-Face' : 'F2F Pending', _isF2fVerified),
+              _buildTierBadge(
+                Icons.email_rounded,
+                isEmailVerified ? 'Email Verified' : 'Email Unverified',
+                isEmailVerified,
+                isDark,
+              ),
+              _buildTierBadge(
+                Icons.assignment_ind_rounded,
+                _isIdVerified ? 'ID Verified' : 'ID Not Linked',
+                _isIdVerified,
+                isDark,
+                onTap: _openIdVerification,
+              ),
+              _buildTierBadge(
+                Icons.handshake_rounded,
+                _isF2fVerified ? 'Face-to-Face' : 'F2F Pending',
+                _isF2fVerified,
+                isDark,
+                onTap: _openF2fVerification,
+              ),
             ],
           ),
         ],
@@ -266,28 +619,38 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  Widget _buildTierBadge(IconData icon, String label, bool isVerified) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: isVerified ? Colors.white.withOpacity(0.2) : Colors.black.withOpacity(0.2),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isVerified ? Colors.white.withOpacity(0.3) : Colors.white10),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: isVerified ? Colors.white : Colors.white24, size: 12),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: GoogleFonts.outfit(
-              color: isVerified ? Colors.white : Colors.white24, 
-              fontSize: 9, 
-              fontWeight: FontWeight.bold
-            ),
+  Widget _buildTierBadge(IconData icon, String label, bool isVerified, bool isDark, {VoidCallback? onTap}) {
+    final activeColor = isDark ? AppTheme.primary : const Color(0xFF0091D5);
+    final inactiveColor = isDark ? Colors.white38 : const Color(0xFF9AA7B0);
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: isVerified
+              ? activeColor.withOpacity(isDark ? 0.16 : 0.10)
+              : (isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFEDF1F5)),
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(
+            color: isVerified ? activeColor.withOpacity(isDark ? 0.4 : 0.35) : Colors.transparent,
           ),
-        ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: isVerified ? activeColor : inactiveColor),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: GoogleFonts.outfit(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: isVerified ? activeColor : inactiveColor,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -321,99 +684,78 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       error: (_, __) => 0,
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final double spacing = constraints.maxWidth > 600 ? 20 : 12;
-        return Row(
-          children: [
-            _buildGlassStatCard(
-              'Karma', 
-              '$_karmaPoints', 
-              Icons.star_rounded, 
-              const Color(0xFFFFD700), 
-              isDark,
-              onTap: _showKarmaTrustDetails,
+    // One clean card with three stats separated by hairlines (minimalist,
+    // and it can't overflow because each column is an Expanded).
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.cardBackground : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: isDark ? Colors.white10 : Colors.black.withOpacity(0.05)),
+        boxShadow: [
+          if (!isDark)
+            BoxShadow(
+              color: Colors.black.withOpacity(0.03),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
             ),
-            SizedBox(width: spacing),
-            _buildGlassStatCard(
-              'Active', 
-              '$activeCount', 
-              Icons.inventory_2_rounded, 
-              const Color(0xFF00C6FF), 
-              isDark,
-            ),
-            SizedBox(width: spacing),
-            _buildGlassStatCard(
-              'Impact', 
-              '$_ecoScore', 
-              Icons.eco_rounded, 
-              const Color(0xFF00E676), 
-              isDark,
-              showInfoIcon: true,
-              onTap: _showImpactDashboard,
-            ),
-          ],
-        );
-      },
+        ],
+      ),
+      child: Row(
+        children: [
+          _buildStatColumn('$_geoPoints', 'Geo Points', Icons.star_rounded, const Color(0xFFF5A623), isDark, onTap: _showGeoPointsDetails),
+          _buildStatDivider(isDark),
+          _buildStatColumn('$activeCount', 'Active', Icons.inventory_2_rounded, const Color(0xFF00B4D8), isDark),
+          _buildStatDivider(isDark),
+          _buildStatColumn('$_ecoScore', 'Impact', Icons.eco_rounded, const Color(0xFF00C853), isDark, onTap: _showImpactDashboard),
+        ],
+      ),
     );
   }
 
-  Widget _buildGlassStatCard(String label, String value, IconData icon, Color accent, bool isDark, {VoidCallback? onTap, bool showInfoIcon = false}) {
+  Widget _buildStatColumn(String value, String label, IconData icon, Color accent, bool isDark, {VoidCallback? onTap}) {
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 20),
-          decoration: BoxDecoration(
-            color: isDark ? AppTheme.cardBackground : Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: isDark ? Colors.white10 : Colors.black.withOpacity(0.05)),
-            boxShadow: [
-              if (!isDark)
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.03),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-            ],
-          ),
-          child: Stack(
-            alignment: Alignment.center,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (showInfoIcon)
-                Positioned(
-                  top: 0,
-                  right: 8,
-                  child: Icon(Icons.info_outline_rounded, size: 12, color: accent.withOpacity(0.5)),
+              Icon(icon, size: 20, color: accent),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value,
+                  style: GoogleFonts.outfit(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : const Color(0xFF0F2A3A),
+                  ),
                 ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, color: accent, size: 28),
-                  const SizedBox(height: 8),
-                  Text(
-                    value,
-                    style: GoogleFonts.outfit(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
-                  ),
-                  Text(
-                    label,
-                    style: GoogleFonts.outfit(
-                      fontSize: 12,
-                      color: isDark ? Colors.white38 : Colors.black38,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: GoogleFonts.outfit(
+                  fontSize: 11,
+                  color: isDark ? Colors.white38 : const Color(0xFF7A8B96),
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildStatDivider(bool isDark) {
+    return Container(
+      width: 1,
+      height: 44,
+      color: isDark ? Colors.white10 : Colors.black.withOpacity(0.06),
     );
   }
 
@@ -432,6 +774,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           crossAxisSpacing: 12,
           childAspectRatio: constraints.maxWidth > 600 ? 2.5 : 1.6,
           children: [
+            _buildActionCard(
+              'Edit Profile',
+              Icons.edit_rounded,
+              const Color(0xFF00B4D8),
+              _showEditProfile,
+              isDark,
+            ),
             _buildActionCard(
               'Wishlist Radar',
               Icons.radar_rounded,
@@ -470,25 +819,40 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget _buildActionCard(String label, IconData icon, Color color, VoidCallback onTap, bool isDark) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(20),
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: isDark ? AppTheme.cardBackground : Colors.white,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(color: isDark ? Colors.white10 : Colors.black.withOpacity(0.05)),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 28),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              style: GoogleFonts.outfit(
-                color: isDark ? Colors.white : Colors.black87,
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
+            Flexible(
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(isDark ? 0.16 : 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: color, size: 22),
+              ),
+            ),
+            const SizedBox(height: 6),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  color: isDark ? Colors.white : Colors.black87,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -749,20 +1113,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ],
                 ),
                 const SizedBox(height: 20),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: currentWishlist.map((keyword) {
-                    return Chip(
-                      label: Text(keyword),
-                      onDeleted: () {
-                        ref.read(wishlistProvider.notifier).removeKeyword(keyword);
-                      },
-                      deleteIconColor: Colors.redAccent,
-                      backgroundColor: const Color(0xFFFF9800).withOpacity(0.1),
-                      side: const BorderSide(color: Color(0xFFFF9800)),
-                    );
-                  }).toList(),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: currentWishlist.map((keyword) {
+                        return Chip(
+                          label: Text(keyword),
+                          onDeleted: () {
+                            ref.read(wishlistProvider.notifier).removeKeyword(keyword);
+                          },
+                          deleteIconColor: Colors.redAccent,
+                          backgroundColor: const Color(0xFFFF9800).withOpacity(0.1),
+                          side: const BorderSide(color: Color(0xFFFF9800)),
+                        );
+                      }).toList(),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -859,13 +1227,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   String _getTrustLevelTitle() {
-    if (_karmaPoints >= 500) return 'Elite Swapper';
-    if (_karmaPoints >= 200) return 'Pro Swapper';
-    if (_karmaPoints >= 50) return 'Trusted Trader';
+    if (_geoPoints >= 500) return 'Elite Swapper';
+    if (_geoPoints >= 200) return 'Pro Swapper';
+    if (_geoPoints >= 50) return 'Trusted Trader';
     return 'Rookie';
   }
 
-  void _showKarmaTrustDetails() {
+  void _showGeoPointsDetails() {
     final title = _getTrustLevelTitle();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
@@ -887,11 +1255,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             const SizedBox(height: 16),
             Text(title, style: GoogleFonts.outfit(fontSize: 24, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
             const SizedBox(height: 8),
-            Text('Current Karma: $_karmaPoints', style: GoogleFonts.outfit(color: Colors.grey)),
+            Text('Current Geo Points: $_geoPoints', style: GoogleFonts.outfit(color: Colors.grey)),
             const SizedBox(height: 24),
-            _buildTrustLevelRow('Elite Swapper', '500+ Karma', _karmaPoints >= 500, isDark),
-            _buildTrustLevelRow('Pro Swapper', '200+ Karma', _karmaPoints >= 200, isDark),
-            _buildTrustLevelRow('Trusted Trader', '50+ Karma', _karmaPoints >= 50, isDark),
+            _buildTrustLevelRow('Elite Swapper', '500+ Geo Points', _geoPoints >= 500, isDark),
+            _buildTrustLevelRow('Pro Swapper', '200+ Geo Points', _geoPoints >= 200, isDark),
+            _buildTrustLevelRow('Trusted Trader', '50+ Geo Points', _geoPoints >= 50, isDark),
             _buildTrustLevelRow('Rookie', 'Starting point', true, isDark),
             const SizedBox(height: 32),
           ],
